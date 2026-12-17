@@ -91,10 +91,18 @@ class WatchlistService:
     ) -> tuple[WatchlistItemResponse, bool]:
         self._require_watchlist(watchlist_id)
         listing = self._resolve_listing(request)
-        item, created = self.watchlists.get_or_add_listing(watchlist_id, listing.id)
-        if created:
-            self.session.commit()
-        item.listing = listing
+        try:
+            item, created = self.watchlists.get_or_add_listing(watchlist_id, listing.id)
+            item.listing = listing
+            if created:
+                self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            existing = self.watchlists.get_item(watchlist_id, listing.id)
+            if existing is None:
+                raise
+            item, created = existing, False
+            item.listing = listing
         return self._build_item_responses([item])[0], created
 
     def remove_item(self, watchlist_id: int, listing_id: int) -> None:
@@ -224,9 +232,7 @@ class WatchlistService:
         return snapshots
 
 
-def _watchlist_summary(
-    watchlist: Watchlist, items: Sequence[WatchlistItem]
-) -> WatchlistSummary:
+def _watchlist_summary(watchlist: Watchlist, items: Sequence[WatchlistItem]) -> WatchlistSummary:
     ordered = sorted(items, key=lambda i: (i.added_at, i.listing_id))
     return WatchlistSummary(
         id=watchlist.id,

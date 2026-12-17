@@ -250,7 +250,9 @@ def test_watchlist_item_error_cases(watchlist_client: tuple[TestClient, dict[str
 
     # 404 missing watchlist or missing listing
     assert (
-        client.post("/api/v1/watchlists/99999/items", json={"listing_id": ids["RELIANCE"]}).status_code
+        client.post(
+            "/api/v1/watchlists/99999/items", json={"listing_id": ids["RELIANCE"]}
+        ).status_code
         == 404
     )
     assert (

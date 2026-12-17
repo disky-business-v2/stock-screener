@@ -15,11 +15,7 @@ class WatchlistRepository:
 
     def list_with_items(self) -> Sequence[Watchlist]:
         """All watchlists ordered by name, with items eagerly loaded."""
-        stmt = (
-            select(Watchlist)
-            .options(selectinload(Watchlist.items))
-            .order_by(Watchlist.name)
-        )
+        stmt = select(Watchlist).options(selectinload(Watchlist.items)).order_by(Watchlist.name)
         return self.session.scalars(stmt).all()
 
     def get(self, watchlist_id: int) -> Watchlist | None:
@@ -48,9 +44,7 @@ class WatchlistRepository:
     def get_item(self, watchlist_id: int, listing_id: int) -> WatchlistItem | None:
         return self.session.get(WatchlistItem, (watchlist_id, listing_id))
 
-    def get_or_add_listing(
-        self, watchlist_id: int, listing_id: int
-    ) -> tuple[WatchlistItem, bool]:
+    def get_or_add_listing(self, watchlist_id: int, listing_id: int) -> tuple[WatchlistItem, bool]:
         """Add a listing if missing; returns ``(item, created)``."""
         item = self.get_item(watchlist_id, listing_id)
         if item is not None:

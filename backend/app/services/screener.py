@@ -415,6 +415,7 @@ class ScreenerService:
         )
         return {row[0]: (row[1], float(row[2])) for row in self.session.execute(stmt)}
 
+
 def select_latest_metric_cells(
     session: Session,
     company_ids: Sequence[int],
