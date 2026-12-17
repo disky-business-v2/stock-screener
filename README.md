@@ -3,9 +3,9 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 7 (statement ingestion, company, statements and screener APIs) complete:
-ingest financial statements from the command line, recompute metrics, inspect company
-statements/metrics and run multi-filter stock screens over HTTP. Next: Phase 8 (watchlists API).
+**Status:** Phase 8 (watchlists API) complete: create, rename, delete and list watchlists, and
+add/remove stocks with latest price change and key metric snapshots over HTTP. Next: Phase 9
+(frontend price chart).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
@@ -72,6 +72,9 @@ Once listings are ingested, query them via the FastAPI server (or `/docs`):
 - `GET /api/v1/companies/{company_id}/metrics` — derived annual, quarterly and TTM metrics with `missing_reason`
 - `GET /api/v1/screener/metrics` — catalog of screenable metrics and formats
 - `POST /api/v1/screener/query` — multi-filter stock screen with sorting and pagination
+- `GET /api/v1/watchlists`, `POST /api/v1/watchlists` — list and create named watchlists
+- `GET`, `PATCH`, `DELETE /api/v1/watchlists/{watchlist_id}` — inspect (with latest close, daily change and key metrics), rename or delete a watchlist
+- `POST /api/v1/watchlists/{watchlist_id}/items`, `DELETE /api/v1/watchlists/{watchlist_id}/items/{listing_id}` — add (by `listing_id` or `exchange` + `symbol`) or remove a listing
 
 ### Database and migrations
 

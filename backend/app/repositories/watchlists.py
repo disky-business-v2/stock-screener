@@ -13,6 +13,15 @@ class WatchlistRepository:
     def list_all(self) -> Sequence[Watchlist]:
         return self.session.scalars(select(Watchlist).order_by(Watchlist.name)).all()
 
+    def list_with_items(self) -> Sequence[Watchlist]:
+        """All watchlists ordered by name, with items eagerly loaded."""
+        stmt = (
+            select(Watchlist)
+            .options(selectinload(Watchlist.items))
+            .order_by(Watchlist.name)
+        )
+        return self.session.scalars(stmt).all()
+
     def get(self, watchlist_id: int) -> Watchlist | None:
         return self.session.get(Watchlist, watchlist_id)
 
@@ -36,13 +45,24 @@ class WatchlistRepository:
         self.session.delete(watchlist)
         self.session.flush()
 
+    def get_item(self, watchlist_id: int, listing_id: int) -> WatchlistItem | None:
+        return self.session.get(WatchlistItem, (watchlist_id, listing_id))
+
+    def get_or_add_listing(
+        self, watchlist_id: int, listing_id: int
+    ) -> tuple[WatchlistItem, bool]:
+        """Add a listing if missing; returns ``(item, created)``."""
+        item = self.get_item(watchlist_id, listing_id)
+        if item is not None:
+            return item, False
+        item = WatchlistItem(watchlist_id=watchlist_id, listing_id=listing_id)
+        self.session.add(item)
+        self.session.flush()
+        return item, True
+
     def add_listing(self, watchlist_id: int, listing_id: int) -> WatchlistItem:
         """Add a listing; adding one that is already there returns the existing item."""
-        item = self.session.get(WatchlistItem, (watchlist_id, listing_id))
-        if item is None:
-            item = WatchlistItem(watchlist_id=watchlist_id, listing_id=listing_id)
-            self.session.add(item)
-            self.session.flush()
+        item, _ = self.get_or_add_listing(watchlist_id, listing_id)
         return item
 
     def remove_listing(self, watchlist_id: int, listing_id: int) -> bool:

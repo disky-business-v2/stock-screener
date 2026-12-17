@@ -117,7 +117,7 @@ src/test/        Vitest setup
 5. Price analytics and API: resampling, periods, metadata (done)
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md` (done)
 7. Statement ingestion, screener, company and statements APIs (done)
-8. Watchlists API
+8. Watchlists API (done)
 9. Frontend price chart
 10. Frontend screener, fundamentals and watchlists; hardening and CI
 

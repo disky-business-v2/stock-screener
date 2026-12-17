@@ -3,6 +3,12 @@
 from app.services.companies import CompanyNotFoundError, CompanyService
 from app.services.prices import InvalidPriceQueryError, ListingNotFoundError, PriceService
 from app.services.screener import ScreenerService
+from app.services.watchlists import (
+    WatchlistConflictError,
+    WatchlistItemNotFoundError,
+    WatchlistNotFoundError,
+    WatchlistService,
+)
 
 __all__ = [
     "CompanyNotFoundError",
@@ -11,4 +17,8 @@ __all__ = [
     "ListingNotFoundError",
     "PriceService",
     "ScreenerService",
+    "WatchlistConflictError",
+    "WatchlistItemNotFoundError",
+    "WatchlistNotFoundError",
+    "WatchlistService",
 ]

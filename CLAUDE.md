@@ -56,15 +56,16 @@ npm run dev
   deduplication, `recompute_company_metrics` including valuation), `CompanyService` &
   `/api/v1/companies/{id}` (`""`, `/statements`, `/metrics`), `ScreenerService` &
   `/api/v1/screener/{metrics,query}`, plus `company_id` on `ListingSummary`.
+- Phase 8 done: `WatchlistService`, Pydantic watchlist schemas and `/api/v1/watchlists` CRUD +
+  item routes (add by `listing_id` or `exchange`+`symbol`, idempotent `201`/`200`, batched
+  latest close / daily change / key metric snapshots, `409` on duplicate names).
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–7 of 10 are done. Three remain, in this order:
-8. Watchlists API.  <- NEXT
-9. Frontend price chart (first real screen).
+Phases 1–8 of 10 are done. Two remain, in this order:
+9. Frontend price chart (first real screen).  <- NEXT
 10. Frontend screener, fundamentals and watchlists; hardening and CI.
 
-Phase 8 is backend only; 9–10 build the UI. Begin Phase 8 by explaining its design
-decisions, as for every phase.
+Phase 9 begins the frontend UI. Begin Phase 9 by explaining its design decisions, as for every phase.

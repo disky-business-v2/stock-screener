@@ -1,5 +1,6 @@
 import datetime as dt
 from collections import defaultdict
+from collections.abc import Sequence
 
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -336,8 +337,8 @@ class ScreenerService:
 
         primary_listings = self._primary_listings(company_ids, exchange=request.exchange)
         latest_prices = self._latest_prices([item.id for item in primary_listings.values()])
-        metric_cells = self._latest_metric_cells(
-            company_ids, columns, preferred_period=request.sort_period_type
+        metric_cells = select_latest_metric_cells(
+            self.session, company_ids, columns, preferred_period=request.sort_period_type
         )
 
         rows: list[ScreenerRow] = []
@@ -414,39 +415,40 @@ class ScreenerService:
         )
         return {row[0]: (row[1], float(row[2])) for row in self.session.execute(stmt)}
 
-    def _latest_metric_cells(
-        self,
-        company_ids: list[int],
-        columns: list[str],
-        *,
-        preferred_period: PeriodType,
-    ) -> dict[int, dict[str, ScreenerCellValue]]:
-        if not company_ids or not columns:
-            return {}
-        priority_list = [preferred_period, *[p for p in _PRIORITY_ORDER if p != preferred_period]]
-        priority_map = {p: idx for idx, p in enumerate(priority_list)}
+def select_latest_metric_cells(
+    session: Session,
+    company_ids: Sequence[int],
+    columns: Sequence[str],
+    *,
+    preferred_period: PeriodType = PeriodType.TTM,
+) -> dict[int, dict[str, ScreenerCellValue]]:
+    """Pick the best available metric cell per company and metric column."""
+    if not company_ids or not columns:
+        return {}
+    priority_list = [preferred_period, *[p for p in _PRIORITY_ORDER if p != preferred_period]]
+    priority_map = {p: idx for idx, p in enumerate(priority_list)}
 
-        stmt = select(Metric).where(Metric.company_id.in_(company_ids), Metric.metric.in_(columns))
-        best: dict[int, dict[str, Metric]] = defaultdict(dict)
-        for item in self.session.scalars(stmt):
-            cur = best[item.company_id].get(item.metric)
-            if cur is None:
-                best[item.company_id][item.metric] = item
-                continue
-            cur_rank = (priority_map[cur.period_type], -cur.period_end.toordinal())
-            new_rank = (priority_map[item.period_type], -item.period_end.toordinal())
-            if new_rank < cur_rank:
-                best[item.company_id][item.metric] = item
+    stmt = select(Metric).where(Metric.company_id.in_(company_ids), Metric.metric.in_(columns))
+    best: dict[int, dict[str, Metric]] = defaultdict(dict)
+    for item in session.scalars(stmt):
+        cur = best[item.company_id].get(item.metric)
+        if cur is None:
+            best[item.company_id][item.metric] = item
+            continue
+        cur_rank = (priority_map[cur.period_type], -cur.period_end.toordinal())
+        new_rank = (priority_map[item.period_type], -item.period_end.toordinal())
+        if new_rank < cur_rank:
+            best[item.company_id][item.metric] = item
 
-        return {
-            cid: {
-                name: ScreenerCellValue(
-                    value=m.value,
-                    missing_reason=m.missing_reason,
-                    period_type=m.period_type,
-                    period_end=m.period_end,
-                )
-                for name, m in by_metric.items()
-            }
-            for cid, by_metric in best.items()
+    return {
+        cid: {
+            name: ScreenerCellValue(
+                value=m.value,
+                missing_reason=m.missing_reason,
+                period_type=m.period_type,
+                period_end=m.period_end,
+            )
+            for name, m in by_metric.items()
         }
+        for cid, by_metric in best.items()
+    }

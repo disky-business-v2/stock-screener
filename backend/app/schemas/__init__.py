@@ -33,6 +33,15 @@ from app.schemas.screener import (
     ScreenerQueryResponse,
     ScreenerRow,
 )
+from app.schemas.watchlists import (
+    WatchlistAddItemRequest,
+    WatchlistCreateRequest,
+    WatchlistDetailResponse,
+    WatchlistItemResponse,
+    WatchlistListResponse,
+    WatchlistRenameRequest,
+    WatchlistSummary,
+)
 
 __all__ = [
     "CompanyDetailResponse",
@@ -62,4 +71,11 @@ __all__ = [
     "StatementPeriodResponse",
     "StatementRowResponse",
     "StatementTableResponse",
+    "WatchlistAddItemRequest",
+    "WatchlistCreateRequest",
+    "WatchlistDetailResponse",
+    "WatchlistItemResponse",
+    "WatchlistListResponse",
+    "WatchlistRenameRequest",
+    "WatchlistSummary",
 ]
