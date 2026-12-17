@@ -3,10 +3,9 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 6 (financial analytics) complete: Indian FY/quarter helpers, provider label
-normalization, TTM aggregation, ratios/growth/valuation helpers and
-[docs/methodology.md](docs/methodology.md). Next: Phase 7 (statement ingestion, screener, company
-and statements APIs).
+**Status:** Phase 7 (statement ingestion, company, statements and screener APIs) complete:
+ingest financial statements from the command line, recompute metrics, inspect company
+statements/metrics and run multi-filter stock screens over HTTP. Next: Phase 8 (watchlists API).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
@@ -47,6 +46,8 @@ Ingestion is an explicit command; the API never calls Yahoo itself. From `backen
 .venv/Scripts/python -m app.ingestion add NSE:RELIANCE NSE:TCS   # or: add --file my-stocks.txt
 .venv/Scripts/python -m app.ingestion prices                     # first run: full history
 .venv/Scripts/python -m app.ingestion prices                     # later runs: only new days
+.venv/Scripts/python -m app.ingestion statements                 # financial statements & metrics
+.venv/Scripts/python -m app.ingestion recompute                  # recompute metrics offline
 .venv/Scripts/python -m app.ingestion status                     # coverage and recent runs
 ```
 
@@ -66,6 +67,11 @@ Once listings are ingested, query them via the FastAPI server (or `/docs`):
 - `GET /api/v1/listings/search?q=rel` — search active listings by symbol prefix or company name
 - `GET /api/v1/listings/{exchange}/{symbol}/prices?period=1Y&interval=daily` — daily, `weekly` (`W-FRI`) or `monthly` (`ME`) OHLCV bars with `coverage` and `range` (`truncated` flag) metadata; supports `MAX`, `10Y`, `5Y`, `3Y`, `1Y`, `6M`, `3M`, `1M`, `1W` or `start`/`end` (`period=custom`)
 - `GET /api/v1/listings/{exchange}/{symbol}/corporate-actions` — stored splits and dividends
+- `GET /api/v1/companies/{company_id}` — company profile, listings with latest close and latest key metrics
+- `GET /api/v1/companies/{company_id}/statements` — raw annual/quarterly statements (`income`, `balance_sheet`, `cash_flow`)
+- `GET /api/v1/companies/{company_id}/metrics` — derived annual, quarterly and TTM metrics with `missing_reason`
+- `GET /api/v1/screener/metrics` — catalog of screenable metrics and formats
+- `POST /api/v1/screener/query` — multi-filter stock screen with sorting and pagination
 
 ### Database and migrations
 

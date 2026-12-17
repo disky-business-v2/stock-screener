@@ -52,16 +52,19 @@ npm run dev
   `app/analytics/fundamentals.py` (rolling consecutive-quarter TTM, margins, returns, leverage,
   YoY/3Y CAGR growth, valuation multiples, explicit `missing_reason` codes), and
   `docs/methodology.md`.
+- Phase 7 done: `python -m app.ingestion {statements,recompute}` (`StatementIngestor`, company-level
+  deduplication, `recompute_company_metrics` including valuation), `CompanyService` &
+  `/api/v1/companies/{id}` (`""`, `/statements`, `/metrics`), `ScreenerService` &
+  `/api/v1/screener/{metrics,query}`, plus `company_id` on `ListingSummary`.
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–6 of 10 are done. Four remain, in this order:
-7. Statement ingestion, screener, company and statements APIs.  <- NEXT
-8. Watchlists API.
+Phases 1–7 of 10 are done. Three remain, in this order:
+8. Watchlists API.  <- NEXT
 9. Frontend price chart (first real screen).
 10. Frontend screener, fundamentals and watchlists; hardening and CI.
 
-Phases 7–8 are backend only; 9–10 build the UI. Begin Phase 7 by explaining its design
+Phase 8 is backend only; 9–10 build the UI. Begin Phase 8 by explaining its design
 decisions, as for every phase.

@@ -16,6 +16,7 @@ from app.domain.market_data import ListingRef
 from app.ingestion.clock import india_today
 from app.ingestion.listings import add_listings, read_listing_file
 from app.ingestion.prices import PriceIngestionConfig, PriceIngestor
+from app.ingestion.statements import StatementIngestionConfig, StatementIngestor
 from app.models import IngestionRun, Listing, PriceCoverage, RunStatus
 from app.providers import MarketDataProvider, create_provider
 from app.repositories import ListingRepository
@@ -39,6 +40,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prices.add_argument("--full", action="store_true", help="re-download the full history")
 
+    statements = commands.add_parser(
+        "statements", help="download financial statements and compute metrics"
+    )
+    statements.add_argument(
+        "listings", nargs="*", metavar="LISTING", help="default: all active companies"
+    )
+
+    recompute = commands.add_parser(
+        "recompute", help="recompute metrics from stored statements and prices"
+    )
+    recompute.add_argument(
+        "listings", nargs="*", metavar="LISTING", help="default: all active companies"
+    )
+
     commands.add_parser("status", help="show price coverage and recent runs")
     return parser
 
@@ -60,9 +75,13 @@ def main(
         session_factory = create_session_factory(engine)
         if args.command == "status":
             return _status(session_factory, out)
+        if args.command == "recompute":
+            return _statements(session_factory, None, settings, args, out, fetch=False)
         provider = provider or create_provider(settings)
         if args.command == "add":
             return _add(session_factory, provider, args, out)
+        if args.command == "statements":
+            return _statements(session_factory, provider, settings, args, out, fetch=True)
         return _prices(session_factory, provider, settings, args, out)
     except ValueError as exc:
         print(f"error: {exc}", file=out)
@@ -128,6 +147,58 @@ def _prices(
         if o.ok:
             note = f" ({o.reason})" if o.reason else ""
             print(f"{str(o.ref):<20} {o.mode:<8} {o.bars_written:>6} bars{note}", file=out)
+        else:
+            print(f"{str(o.ref):<20} FAILED   {o.error}", file=out)
+    failed = len(summary.failed)
+    print(
+        f"Run #{summary.run_id} {summary.status}: "
+        f"{len(summary.outcomes) - failed} succeeded, {failed} failed",
+        file=out,
+    )
+    return 0 if summary.status == RunStatus.SUCCEEDED else 1
+
+
+def _statements(
+    session_factory: sessionmaker[Session],
+    provider: MarketDataProvider | None,
+    settings: Settings,
+    args: argparse.Namespace,
+    out: TextIO,
+    *,
+    fetch: bool,
+) -> int:
+    company_ids: list[int] | None = None
+    if args.listings:
+        with session_factory() as session:
+            repo = ListingRepository(session)
+            seen: set[int] = set()
+            company_ids = []
+            for text in args.listings:
+                ref = ListingRef.parse(text)
+                listing = repo.get_by_symbol(ref.exchange, ref.symbol)
+                if listing is None:
+                    raise ValueError(f"{ref} is not in the database; add it first")
+                if listing.company_id not in seen:
+                    seen.add(listing.company_id)
+                    company_ids.append(listing.company_id)
+
+    config = StatementIngestionConfig(
+        request_delay_seconds=settings.ingest_request_delay_seconds,
+        max_attempts=settings.ingest_max_attempts,
+        retry_backoff_seconds=settings.ingest_retry_backoff_seconds,
+    )
+    ingestor = StatementIngestor(session_factory, provider, config)
+    summary = ingestor.run(company_ids) if fetch else ingestor.recompute(company_ids)
+
+    for o in summary.outcomes:
+        if o.ok:
+            if fetch:
+                print(
+                    f"{str(o.ref):<20} {o.items_written:>6} items, {o.metrics_written:>4} metrics",
+                    file=out,
+                )
+            else:
+                print(f"{str(o.ref):<20} {o.metrics_written:>4} metrics", file=out)
         else:
             print(f"{str(o.ref):<20} FAILED   {o.error}", file=out)
     failed = len(summary.failed)

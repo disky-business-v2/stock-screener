@@ -37,6 +37,7 @@ class PriceService:
             items=[
                 ListingSearchItem(
                     id=listing.id,
+                    company_id=listing.company_id,
                     exchange=listing.exchange,
                     symbol=listing.symbol,
                     company_name=listing.company.name,
@@ -87,7 +88,7 @@ class PriceService:
 
         return ListingPricesResponse(
             listing=_listing_summary(listing),
-            coverage=_coverage_summary(coverage),
+            coverage=coverage_summary(coverage),
             range=PriceRangeMetadata(
                 period=window.period,
                 interval=interval,
@@ -138,6 +139,7 @@ class PriceService:
 def _listing_summary(listing: Listing) -> ListingSummary:
     return ListingSummary(
         id=listing.id,
+        company_id=listing.company_id,
         exchange=listing.exchange,
         symbol=listing.symbol,
         company_name=listing.company.name,
@@ -146,7 +148,7 @@ def _listing_summary(listing: Listing) -> ListingSummary:
     )
 
 
-def _coverage_summary(coverage: PriceCoverage | None) -> PriceCoverageSummary:
+def coverage_summary(coverage: PriceCoverage | None) -> PriceCoverageSummary:
     if coverage is None:
         return PriceCoverageSummary(
             first_date=None,

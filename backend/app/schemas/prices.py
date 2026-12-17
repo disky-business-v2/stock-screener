@@ -8,6 +8,7 @@ from app.models import CorporateActionType, Exchange
 
 class ListingSummary(BaseModel):
     id: int
+    company_id: int
     exchange: Exchange
     symbol: str
     company_name: str

@@ -116,7 +116,7 @@ src/test/        Vitest setup
 4. Price ingestion: backfill, incremental updates, coverage (done)
 5. Price analytics and API: resampling, periods, metadata (done)
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md` (done)
-7. Statement ingestion, screener, company and statements APIs
+7. Statement ingestion, screener, company and statements APIs (done)
 8. Watchlists API
 9. Frontend price chart
 10. Frontend screener, fundamentals and watchlists; hardening and CI

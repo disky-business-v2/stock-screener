@@ -2,7 +2,7 @@ import datetime as dt
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.upsert import upsert
@@ -128,6 +128,11 @@ class FinancialsRepository:
         return self.session.scalars(
             stmt.order_by(Metric.metric, Metric.period_type, Metric.period_end)
         ).all()
+
+    def delete_metrics(self, company_id: int) -> int:
+        """Remove derived metrics for a company before recomputation."""
+        result = self.session.execute(delete(Metric).where(Metric.company_id == company_id))
+        return result.rowcount  # type: ignore[attr-defined, no-any-return]
 
     def latest_metric_values(self, metric: str, period_type: PeriodType) -> Sequence[Metric]:
         """Each company's most recent value of one metric (the basis of a screen)."""
