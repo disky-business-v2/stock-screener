@@ -87,7 +87,8 @@ listing at once. A failure rolls back only that listing. Each run is logged in `
 
 ```
 src/api/         typed fetch client (apiGet, ApiError) and one module per backend resource
-src/components/  presentational components
+src/components/  presentational and screen components (StockSearch, PriceChart, StockChartView)
+src/utils/       Indian currency, compact number and date formatting helpers
 src/test/        Vitest setup
 ```
 
@@ -118,7 +119,7 @@ src/test/        Vitest setup
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md` (done)
 7. Statement ingestion, screener, company and statements APIs (done)
 8. Watchlists API (done)
-9. Frontend price chart
+9. Frontend price chart (done)
 10. Frontend screener, fundamentals and watchlists; hardening and CI
 
 Later: intraday data, candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.

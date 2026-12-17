@@ -3,9 +3,10 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 8 (watchlists API) complete: create, rename, delete and list watchlists, and
-add/remove stocks with latest price change and key metric snapshots over HTTP. Next: Phase 9
-(frontend price chart).
+**Status:** Phase 9 (frontend price chart) complete: search NSE/BSE stocks, view interactive
+adjusted/raw price & volume charts with preset/custom windows and daily/weekly/monthly
+resampling, and inspect coverage and corporate actions. Next: Phase 10 (frontend screener,
+fundamentals and watchlists; hardening and CI).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack

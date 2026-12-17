@@ -1,0 +1,518 @@
+import { useEffect, useState } from 'react';
+import { ApiError } from '../api/client.ts';
+import {
+  fetchCorporateActions,
+  fetchListingPrices,
+  PRESET_PERIODS,
+  PRICE_INTERVALS,
+  type ChartPeriod,
+  type CorporateActionResponse,
+  type Exchange,
+  type ListingCorporateActionsResponse,
+  type ListingPricesResponse,
+  type ListingSearchItem,
+  type PriceBarResponse,
+  type PriceInterval,
+} from '../api/listings.ts';
+import {
+  formatDate,
+  formatDateTime,
+  formatInr,
+  formatSignedInr,
+  formatSignedPercent,
+} from '../utils/format.ts';
+import { PriceChart, type PriceField } from './PriceChart.tsx';
+import { StockSearch } from './StockSearch.tsx';
+
+interface SelectedListing {
+  exchange: Exchange;
+  symbol: string;
+}
+
+interface ChartQueryState {
+  listing: SelectedListing | null;
+  period: Exclude<ChartPeriod, 'custom'> | 'custom';
+  interval: PriceInterval;
+  customStart: string;
+  customEnd: string;
+}
+
+interface FetchResult {
+  key: string;
+  prices: ListingPricesResponse | null;
+  actions: ListingCorporateActionsResponse | null;
+  error: string | null;
+}
+
+function parseInitialState(): ChartQueryState {
+  const params = new URLSearchParams(window.location.search);
+  const rawExchange = params.get('exchange')?.trim().toUpperCase();
+  const rawSymbol = params.get('symbol')?.trim().toUpperCase();
+  const listing: SelectedListing | null =
+    (rawExchange === 'NSE' || rawExchange === 'BSE') && rawSymbol
+      ? { exchange: rawExchange, symbol: rawSymbol }
+      : null;
+
+  const rawPeriod = params.get('period')?.trim();
+  const isPreset = PRESET_PERIODS.includes(rawPeriod as Exclude<ChartPeriod, 'custom'>);
+  const start = params.get('start')?.trim() ?? '';
+  const end = params.get('end')?.trim() ?? '';
+  const period: ChartQueryState['period'] =
+    rawPeriod === 'custom' || start || end
+      ? 'custom'
+      : isPreset
+        ? (rawPeriod as Exclude<ChartPeriod, 'custom'>)
+        : '1Y';
+
+  const rawInterval = params.get('interval')?.trim().toLowerCase();
+  const interval: PriceInterval =
+    rawInterval === 'weekly' || rawInterval === 'monthly' ? rawInterval : 'daily';
+
+  return { listing, period, interval, customStart: start, customEnd: end };
+}
+
+function syncUrl(state: ChartQueryState) {
+  const params = new URLSearchParams();
+  if (state.listing) {
+    params.set('exchange', state.listing.exchange);
+    params.set('symbol', state.listing.symbol);
+    params.set('period', state.period);
+    params.set('interval', state.interval);
+    if (state.period === 'custom') {
+      if (state.customStart) params.set('start', state.customStart);
+      if (state.customEnd) params.set('end', state.customEnd);
+    }
+  }
+  const search = params.toString();
+  const nextUrl = search ? `${window.location.pathname}?${search}` : window.location.pathname;
+  window.history.replaceState(null, '', nextUrl);
+}
+
+function computeSeriesSummary(bars: PriceBarResponse[], field: PriceField) {
+  const values = bars
+    .map((bar) => ({ date: bar.date, value: bar[field] }))
+    .filter((pt): pt is { date: string; value: number } => pt.value !== null);
+
+  const first = values[0];
+  const last = values[values.length - 1];
+  if (!first || !last) {
+    return { latestClose: null, latestDate: null, delta: null, pct: null };
+  }
+  if (values.length < 2) {
+    return { latestClose: last.value, latestDate: last.date, delta: null, pct: null };
+  }
+  const delta = last.value - first.value;
+  const pct = first.value !== 0 ? delta / first.value : null;
+  return { latestClose: last.value, latestDate: last.date, delta, pct };
+}
+
+function formatCorporateAction(action: CorporateActionResponse): string {
+  if (action.action_type === 'split') {
+    return Number.isInteger(action.value) ? `Split ${action.value}:1` : `Split ${action.value}x`;
+  }
+  return `Dividend ${formatInr(action.value)}/sh`;
+}
+
+/** Primary Phase 9 screen: stock search + interactive price chart with period/interval controls. */
+export function StockChartView() {
+  const [initial] = useState(parseInitialState);
+  const [listing, setListing] = useState<SelectedListing | null>(initial.listing);
+  const [period, setPeriod] = useState<ChartQueryState['period']>(initial.period);
+  const [interval, setInterval] = useState<PriceInterval>(initial.interval);
+  const [appliedStart, setAppliedStart] = useState(initial.customStart);
+  const [appliedEnd, setAppliedEnd] = useState(initial.customEnd);
+
+  const [showCustomInputs, setShowCustomInputs] = useState(initial.period === 'custom');
+  const [draftStart, setDraftStart] = useState(initial.customStart);
+  const [draftEnd, setDraftEnd] = useState(initial.customEnd);
+  const [customError, setCustomError] = useState<string | null>(null);
+
+  const [priceField, setPriceField] = useState<PriceField>('adj_close');
+  const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
+
+  useEffect(() => {
+    syncUrl({
+      listing,
+      period,
+      interval,
+      customStart: appliedStart,
+      customEnd: appliedEnd,
+    });
+  }, [listing, period, interval, appliedStart, appliedEnd]);
+
+  const canFetch = Boolean(listing && (period !== 'custom' || appliedStart || appliedEnd));
+  const requestKey =
+    listing && canFetch
+      ? `${listing.exchange}:${listing.symbol}:${period}:${interval}:${appliedStart}:${appliedEnd}`
+      : null;
+
+  useEffect(() => {
+    if (!listing || !requestKey) return;
+
+    const controller = new AbortController();
+    const pricePromise = fetchListingPrices(listing.exchange, listing.symbol, {
+      period,
+      interval,
+      start: period === 'custom' && appliedStart ? appliedStart : undefined,
+      end: period === 'custom' && appliedEnd ? appliedEnd : undefined,
+      signal: controller.signal,
+    });
+    const actionsPromise = fetchCorporateActions(
+      listing.exchange,
+      listing.symbol,
+      controller.signal,
+    ).catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      return null;
+    });
+
+    Promise.all([pricePromise, actionsPromise])
+      .then(([priceData, actionData]) => {
+        setFetchResult({
+          key: requestKey,
+          prices: priceData,
+          actions: actionData,
+          error: null,
+        });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        let message = 'Failed to load price history. Check that the backend is running.';
+        if (err instanceof ApiError && err.status === 404) {
+          message = `Listing ${listing.exchange}:${listing.symbol} was not found.`;
+        } else if (err instanceof ApiError && err.status === 422) {
+          message = 'Invalid date range or chart query parameters.';
+        }
+        setFetchResult({
+          key: requestKey,
+          prices: null,
+          actions: null,
+          error: message,
+        });
+      });
+
+    return () => controller.abort();
+  }, [listing, period, interval, appliedStart, appliedEnd, requestKey]);
+
+  const loading = Boolean(requestKey && fetchResult?.key !== requestKey);
+  const prices = requestKey && fetchResult?.key === requestKey ? fetchResult.prices : null;
+  const actions = requestKey && fetchResult?.key === requestKey ? fetchResult.actions : null;
+  const error = requestKey && fetchResult?.key === requestKey ? fetchResult.error : null;
+
+  function handleSelectListing(item: ListingSearchItem) {
+    setListing({ exchange: item.exchange, symbol: item.symbol });
+  }
+
+  function handleSelectPreset(nextPeriod: Exclude<ChartPeriod, 'custom'>) {
+    setShowCustomInputs(false);
+    setCustomError(null);
+    setPeriod(nextPeriod);
+  }
+
+  function handleToggleCustom() {
+    setShowCustomInputs((prev) => !prev);
+    setCustomError(null);
+    if (!draftStart && prices?.range.effective_start) {
+      setDraftStart(prices.range.effective_start);
+    }
+    if (!draftEnd && prices?.range.effective_end) {
+      setDraftEnd(prices.range.effective_end);
+    }
+  }
+
+  function handleApplyCustom(event: React.FormEvent) {
+    event.preventDefault();
+    if (!draftStart && !draftEnd) {
+      setCustomError('Enter at least a start or end date.');
+      return;
+    }
+    if (draftStart && draftEnd && draftStart > draftEnd) {
+      setCustomError('Start date must be on or before end date.');
+      return;
+    }
+    setCustomError(null);
+    setAppliedStart(draftStart);
+    setAppliedEnd(draftEnd);
+    setPeriod('custom');
+  }
+
+  const bars = prices?.bars ?? [];
+  const hasAdjClose = bars.some((b) => b.adj_close !== null);
+  const activeField: PriceField = priceField === 'adj_close' && !hasAdjClose ? 'close' : priceField;
+  const summary = computeSeriesSummary(bars, activeField);
+  const positive = summary.delta === null || summary.delta >= 0;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <StockSearch onSelect={handleSelectListing} />
+        {prices && (
+          <p className="text-xs text-stone-500">
+            {prices.range.effective_start && prices.range.effective_end
+              ? `${formatDate(prices.range.effective_start)} – ${formatDate(prices.range.effective_end)}`
+              : 'No stored price range'}
+          </p>
+        )}
+      </div>
+
+      {!listing && (
+        <section className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center">
+          <h2 className="text-base font-medium text-stone-900">Price History</h2>
+          <p className="mt-1.5 text-sm text-stone-500">
+            Search for an NSE or BSE stock above to view its price chart and corporate actions.
+          </p>
+        </section>
+      )}
+
+      {listing && (
+        <section className="rounded-xl border border-stone-200 bg-white p-5 sm:p-6">
+          <div className="flex flex-col gap-4 border-b border-stone-100 pb-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold tracking-tight text-stone-900">
+                  {prices?.listing.company_name ?? listing.symbol}
+                </h2>
+                <span className="rounded bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
+                  {listing.exchange}:{listing.symbol}
+                </span>
+                {prices && !prices.listing.is_active && (
+                  <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                    Inactive
+                  </span>
+                )}
+              </div>
+              {prices && (
+                <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+                  <span className="text-2xl font-semibold text-stone-900">
+                    {formatInr(summary.latestClose)}
+                  </span>
+                  {summary.delta !== null && (
+                    <span
+                      className={`text-sm font-medium ${
+                        positive ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {formatSignedInr(summary.delta)} ({formatSignedPercent(summary.pct)})
+                    </span>
+                  )}
+                  {summary.latestDate && (
+                    <span className="text-xs text-stone-400">
+                      as of {formatDate(summary.latestDate)}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Chart interval"
+                className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5"
+              >
+                {PRICE_INTERVALS.map((opt) => {
+                  const selected = interval === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setInterval(opt.value)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        selected
+                          ? 'bg-white text-stone-900 shadow-xs'
+                          : 'text-stone-600 hover:text-stone-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div role="group" aria-label="Chart period" className="flex flex-wrap gap-1">
+              {PRESET_PERIODS.map((preset) => {
+                const selected = period === preset && !showCustomInputs;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectPreset(preset)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      selected
+                        ? 'bg-stone-900 text-white'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-expanded={showCustomInputs}
+                aria-pressed={period === 'custom'}
+                onClick={handleToggleCustom}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  period === 'custom' || showCustomInputs
+                    ? 'bg-stone-900 text-white'
+                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+                }`}
+              >
+                Custom
+              </button>
+            </div>
+
+            {prices?.range.truncated && prices.range.effective_start && (
+              <p className="text-xs text-amber-700">
+                History starts {formatDate(prices.range.effective_start)} (shorter than requested{' '}
+                {prices.range.period}).
+              </p>
+            )}
+          </div>
+
+          {showCustomInputs && (
+            <form
+              onSubmit={handleApplyCustom}
+              className="mt-3 flex flex-wrap items-end gap-3 rounded-lg border border-stone-200 bg-stone-50 p-3"
+            >
+              <label className="flex flex-col gap-1 text-xs text-stone-600">
+                From
+                <input
+                  type="date"
+                  value={draftStart}
+                  onChange={(e) => setDraftStart(e.target.value)}
+                  className="rounded border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-900"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-stone-600">
+                To
+                <input
+                  type="date"
+                  value={draftEnd}
+                  onChange={(e) => setDraftEnd(e.target.value)}
+                  className="rounded border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-900"
+                />
+              </label>
+              <button
+                type="submit"
+                className="rounded-md bg-stone-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-stone-800"
+              >
+                Apply
+              </button>
+              {customError && <p className="text-xs text-rose-600">{customError}</p>}
+            </form>
+          )}
+
+          <div className="mt-5">
+            {loading && (
+              <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
+                Loading price history…
+              </div>
+            )}
+            {!loading && error && (
+              <div
+                role="alert"
+                className="flex h-48 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 px-4 text-sm text-rose-700"
+              >
+                {error}
+              </div>
+            )}
+            {!loading && !error && prices && (
+              <PriceChart bars={bars} priceField={activeField} positive={positive} />
+            )}
+          </div>
+
+          {prices && (
+            <details className="mt-5 border-t border-stone-100 pt-4 text-xs text-stone-600">
+              <summary className="cursor-pointer select-none font-medium text-stone-700 hover:text-stone-900">
+                Price basis, data coverage & corporate actions
+              </summary>
+
+              <div className="mt-4 grid gap-6 sm:grid-cols-2">
+                <div className="space-y-3">
+                  <div>
+                    <p className="mb-1.5 font-medium text-stone-800">Price Series</p>
+                    <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5">
+                      <button
+                        type="button"
+                        aria-pressed={activeField === 'adj_close'}
+                        disabled={!hasAdjClose}
+                        onClick={() => setPriceField('adj_close')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                          activeField === 'adj_close'
+                            ? 'bg-white text-stone-900 shadow-xs'
+                            : 'text-stone-600 hover:text-stone-900 disabled:opacity-40'
+                        }`}
+                      >
+                        Adjusted Close
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={activeField === 'close'}
+                        onClick={() => setPriceField('close')}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                          activeField === 'close'
+                            ? 'bg-white text-stone-900 shadow-xs'
+                            : 'text-stone-600 hover:text-stone-900'
+                        }`}
+                      >
+                        Raw Close
+                      </button>
+                    </div>
+                  </div>
+
+                  <dl className="grid grid-cols-2 gap-y-1.5">
+                    <dt className="text-stone-500">Stored coverage</dt>
+                    <dd className="text-stone-800">
+                      {prices.coverage.first_date && prices.coverage.last_date
+                        ? `${formatDate(prices.coverage.first_date)} – ${formatDate(prices.coverage.last_date)}`
+                        : '—'}
+                    </dd>
+                    <dt className="text-stone-500">Daily bars stored</dt>
+                    <dd className="tabular-nums text-stone-800">
+                      {prices.coverage.bar_count.toLocaleString('en-IN')}
+                    </dd>
+                    <dt className="text-stone-500">Adjusted through</dt>
+                    <dd className="text-stone-800">
+                      {formatDate(prices.coverage.adjusted_through)}
+                    </dd>
+                    <dt className="text-stone-500">Last fetched</dt>
+                    <dd className="text-stone-800">
+                      {formatDateTime(prices.coverage.last_fetched_at)}
+                    </dd>
+                  </dl>
+                </div>
+
+                <div>
+                  <p className="mb-2 font-medium text-stone-800">Corporate Actions</p>
+                  {!actions || actions.actions.length === 0 ? (
+                    <p className="text-stone-500">No splits or dividends recorded.</p>
+                  ) : (
+                    <ul className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      {actions.actions.map((act) => (
+                        <li
+                          key={`${act.ex_date}-${act.action_type}`}
+                          className="flex items-center justify-between rounded bg-stone-50 px-2.5 py-1.5"
+                        >
+                          <span className="text-stone-600">{formatDate(act.ex_date)}</span>
+                          <span className="font-medium text-stone-900">
+                            {formatCorporateAction(act)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </details>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

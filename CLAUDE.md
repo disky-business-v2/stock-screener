@@ -59,13 +59,16 @@ npm run dev
 - Phase 8 done: `WatchlistService`, Pydantic watchlist schemas and `/api/v1/watchlists` CRUD +
   item routes (add by `listing_id` or `exchange`+`symbol`, idempotent `201`/`200`, batched
   latest close / daily change / key metric snapshots, `409` on duplicate names).
+- Phase 9 done: `recharts` price & volume charts (`PriceChart`), debounced keyboard-accessible
+  `StockSearch`, `StockChartView` with URL-synced listing/period/interval/custom range, truncation
+  notice, Adjusted vs Raw Close toggle, coverage & corporate actions disclosure, and `en-IN` /
+  Lakh / Crore formatting helpers (`src/utils/format.ts`).
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–8 of 10 are done. Two remain, in this order:
-9. Frontend price chart (first real screen).  <- NEXT
-10. Frontend screener, fundamentals and watchlists; hardening and CI.
+Phases 1–9 of 10 are done. One remains:
+10. Frontend screener, fundamentals and watchlists; hardening and CI.  <- NEXT
 
-Phase 9 begins the frontend UI. Begin Phase 9 by explaining its design decisions, as for every phase.
+Begin Phase 10 by explaining its design decisions, as for every phase.
