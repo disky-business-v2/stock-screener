@@ -3,14 +3,15 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 1 (scaffold). The backend skeleton is running; the frontend comes next.
+**Status:** Phase 1 (scaffold) complete: backend and frontend skeletons run and talk to each other.
+Next: Phase 2 (database models and migrations).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
 
 - Backend: Python 3.11+, FastAPI, SQLAlchemy, Alembic, Pandas, yfinance
 - Database: SQLite (development), PostgreSQL-ready
-- Frontend: React, TypeScript, Tailwind CSS, Recharts (coming in a later phase)
+- Frontend: Node.js 20.19+ (22+ recommended), Vite, React, TypeScript, Tailwind CSS; Recharts in a later phase
 
 No Docker is required.
 
@@ -18,7 +19,7 @@ No Docker is required.
 
 ```
 backend/    FastAPI app (app/) and tests (tests/)
-frontend/   React app (not yet created)
+frontend/   React app (src/) with tests next to the code (*.test.tsx)
 docs/       architecture and, later, calculation methodology
 ```
 
@@ -43,6 +44,27 @@ cd backend
 .venv/Scripts/python -m ruff format --check .
 ```
 
+## Frontend: getting started
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Start the backend too: the dev server proxies `/api` requests to `http://localhost:8000`, so the
+browser needs no CORS setup. The header's status dot shows whether the backend is reachable.
+
+### Tests, lint and build
+
+```bash
+cd frontend
+npm test               # Vitest + React Testing Library (no network; fetch is stubbed)
+npm run lint           # ESLint
+npm run format:check   # Prettier (npm run format to fix)
+npm run build          # type-check and production build into dist/
+```
+
 ## Configuration
 
 All settings come from environment variables (or `backend/.env`). See
@@ -55,6 +77,14 @@ committed.
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `DATABASE_URL` | `sqlite:///./data/screener.db` | SQLAlchemy database URL |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call the API |
+
+The frontend reads optional overrides from `frontend/.env.local` (see
+[frontend/.env.example](frontend/.env.example)). Only `VITE_*` variables reach the browser, so never put secrets there.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `VITE_API_BASE_URL` | `/api/v1` | Base URL the browser uses for API calls |
+| `API_PROXY_TARGET` | `http://localhost:8000` | Backend the dev server proxies `/api` to |
 
 ## Data sources
 

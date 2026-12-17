@@ -17,6 +17,7 @@ Personal, single-user Indian equities (NSE/BSE) stock screener. The design and p
 ## Environment (Windows)
 - `python` is a Microsoft Store alias; use `py` or `backend/.venv/Scripts/python.exe`.
 - No Docker. SQLite for development.
+- Node.js is in `C:\Program Files\nodejs`; if `node` is not found in a shell, prepend it to PATH.
 
 ## Commands
 ```bash
@@ -24,9 +25,14 @@ cd backend
 .venv/Scripts/python -m pytest
 .venv/Scripts/python -m ruff check . && .venv/Scripts/python -m ruff format --check .
 .venv/Scripts/python -m uvicorn app.main:app --reload
+
+cd ../frontend
+npm test && npm run lint && npm run format:check && npm run build
+npm run dev
 ```
 
 ## Status
-- Phase 1 backend scaffold: done (FastAPI app factory, settings, `/api/v1/health`, tests).
-- Next: Phase 1 frontend shell (Vite + React + TS + Tailwind + Vitest/RTL) once Node.js is
-  installed, then Phase 2 (SQLAlchemy models, Alembic, repositories).
+- Phase 1 done: backend scaffold (FastAPI, settings, `/api/v1/health`) and frontend shell
+  (Vite + React + TS + Tailwind v4, Vitest/RTL, ESLint, Prettier, dev proxy to the backend).
+- TypeScript is pinned to ~6.0 because typescript-eslint does not yet support TS 7.
+- Next: Phase 2 (SQLAlchemy models, Alembic, repositories).

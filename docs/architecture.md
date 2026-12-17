@@ -29,6 +29,19 @@ ingestion/  provider-independent backfill + incremental update pipeline and CLI
 core/  settings, logging
 ```
 
+## Frontend
+
+```
+src/api/         typed fetch client (apiGet, ApiError) and one module per backend resource
+src/components/  presentational components
+src/test/        Vitest setup
+```
+
+- In development, the browser calls relative `/api/v1/...` URLs and Vite proxies them to the backend.
+- Plain `fetch` for now; a caching data-fetching library and a router arrive with the first
+  screens that need them (Phases 9 and 10).
+- Tests live next to the code and stub `fetch`; they never need a running backend.
+
 ## Data
 
 - **Raw and derived data kept apart.** Statement line items and daily price bars are stored
@@ -43,7 +56,7 @@ core/  settings, logging
 
 ## Phases
 
-1. Scaffold: repo layout, config, health endpoint, test runners. (backend done; frontend pending Node.js)
+1. Scaffold: repo layout, config, health endpoint, test runners. (done)
 2. Database: models, Alembic, repositories
 3. Provider layer: interface, fixture provider, yfinance provider
 4. Price ingestion: backfill, incremental updates, coverage
