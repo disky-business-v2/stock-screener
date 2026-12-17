@@ -3,10 +3,10 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 9 (frontend price chart) complete: search NSE/BSE stocks, view interactive
-adjusted/raw price & volume charts with preset/custom windows and daily/weekly/monthly
-resampling, and inspect coverage and corporate actions. Next: Phase 10 (frontend screener,
-fundamentals and watchlists; hardening and CI).
+**Status:** All 10 phases complete — FastAPI backend (SQLite/PostgreSQL-ready, yfinance +
+fixture ingestion, price/financial analytics, screener, company fundamentals, watchlists)
+and React frontend (stock screener, interactive price & volume charts, company statements &
+metrics, watchlists, and GitHub Actions CI).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack

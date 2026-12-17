@@ -1,4 +1,19 @@
+export type MetricFormat = 'currency_inr' | 'percent' | 'ratio' | 'number';
+
 const MISSING_DISPLAY = '—';
+
+const MISSING_REASON_LABELS: Record<string, string> = {
+  not_computed: 'Metric not yet computed',
+  missing_input: 'Required financial line item missing',
+  zero_denominator: 'Denominator is zero',
+  negative_equity: 'Shareholders’ equity is negative or zero',
+  negative_capital_employed: 'Capital employed is negative or zero',
+  non_positive_base: 'Base period value is not positive',
+  non_positive_earnings: 'Net income is not positive',
+  non_positive_ebitda: 'EBITDA is not positive',
+  insufficient_quarters: 'Requires 4 consecutive quarterly statements',
+  insufficient_history: 'Insufficient annual history',
+};
 
 function isValidNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -19,6 +34,20 @@ export function formatInr(
   }).format(value);
 }
 
+/** Formats an absolute rupee figure in Crores (1 Cr = 1,00,00,000). */
+export function formatInrCrores(
+  value: number | null | undefined,
+  options?: { withUnit?: boolean },
+): string {
+  if (!isValidNumber(value)) return MISSING_DISPLAY;
+  const crores = value / 1e7;
+  const formatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(crores);
+  return options?.withUnit === false ? formatted : `₹${formatted} Cr`;
+}
+
 /** Formats a signed rupee delta (e.g. +₹70.00 or -₹12.50). */
 export function formatSignedInr(value: number | null | undefined): string {
   if (!isValidNumber(value)) return MISSING_DISPLAY;
@@ -36,6 +65,27 @@ export function formatSignedPercent(fraction: number | null | undefined): string
   if (pct > 0) return `+${formatted}`;
   if (pct < 0) return `-${formatted}`;
   return formatted;
+}
+
+/** Formats a decimal ratio (0.152 -> 15.20%) without a leading '+'. */
+export function formatPercent(fraction: number | null | undefined): string {
+  if (!isValidNumber(fraction)) return MISSING_DISPLAY;
+  return `${(fraction * 100).toFixed(2)}%`;
+}
+
+/** Formats a derived metric according to its MetricFormat. */
+export function formatMetricValue(value: number | null | undefined, format: MetricFormat): string {
+  if (!isValidNumber(value)) return MISSING_DISPLAY;
+  if (format === 'currency_inr') return formatInrCrores(value);
+  if (format === 'percent') return formatPercent(value);
+  if (format === 'ratio') return value.toFixed(2);
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value);
+}
+
+/** Human-readable explanation for a backend missing_reason code. */
+export function formatMissingReason(reason: string | null | undefined): string | undefined {
+  if (!reason) return undefined;
+  return MISSING_REASON_LABELS[reason] ?? reason.replaceAll('_', ' ');
 }
 
 /** Formats large quantities (e.g. volume or market cap) using Indian Lakh / Crore suffixes. */

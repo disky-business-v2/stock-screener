@@ -63,12 +63,16 @@ npm run dev
   `StockSearch`, `StockChartView` with URL-synced listing/period/interval/custom range, truncation
   notice, Adjusted vs Raw Close toggle, coverage & corporate actions disclosure, and `en-IN` /
   Lakh / Crore formatting helpers (`src/utils/format.ts`).
+- Phase 10 done: `react-router-dom` routing (`/` & `/screener` default landing, `/chart` &
+  `/stocks/:exchange/:symbol`, `/companies/:companyId`, `/watchlists`), `apiPost`/`apiPatch`/`apiDelete`
+  with FastAPI `detail` extraction, `ScreenerView` (dynamic catalog filters, column picker, sorting,
+  pagination, watchlist quick-add), `CompanyView` (metrics history + ₹ Cr statement tables),
+  `WatchlistsView` (CRUD + snapshots), `ErrorBoundary`, lazy-loaded `PriceChart`, and
+  `.github/workflows/ci.yml`.
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–9 of 10 are done. One remains:
-10. Frontend screener, fundamentals and watchlists; hardening and CI.  <- NEXT
-
-Begin Phase 10 by explaining its design decisions, as for every phase.
+All 10 planned phases are complete. Potential future work (see `docs/architecture.md`):
+intraday data, candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.

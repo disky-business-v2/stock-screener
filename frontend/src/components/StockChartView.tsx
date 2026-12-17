@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client.ts';
 import {
   fetchCorporateActions,
@@ -21,20 +22,16 @@ import {
   formatSignedInr,
   formatSignedPercent,
 } from '../utils/format.ts';
-import { PriceChart, type PriceField } from './PriceChart.tsx';
+import type { PriceField } from './PriceChart.tsx';
 import { StockSearch } from './StockSearch.tsx';
+
+const LazyPriceChart = lazy(() =>
+  import('./PriceChart.tsx').then((mod) => ({ default: mod.PriceChart })),
+);
 
 interface SelectedListing {
   exchange: Exchange;
   symbol: string;
-}
-
-interface ChartQueryState {
-  listing: SelectedListing | null;
-  period: Exclude<ChartPeriod, 'custom'> | 'custom';
-  interval: PriceInterval;
-  customStart: string;
-  customEnd: string;
 }
 
 interface FetchResult {
@@ -44,48 +41,22 @@ interface FetchResult {
   error: string | null;
 }
 
-function parseInitialState(): ChartQueryState {
-  const params = new URLSearchParams(window.location.search);
-  const rawExchange = params.get('exchange')?.trim().toUpperCase();
-  const rawSymbol = params.get('symbol')?.trim().toUpperCase();
-  const listing: SelectedListing | null =
-    (rawExchange === 'NSE' || rawExchange === 'BSE') && rawSymbol
-      ? { exchange: rawExchange, symbol: rawSymbol }
-      : null;
-
-  const rawPeriod = params.get('period')?.trim();
-  const isPreset = PRESET_PERIODS.includes(rawPeriod as Exclude<ChartPeriod, 'custom'>);
-  const start = params.get('start')?.trim() ?? '';
-  const end = params.get('end')?.trim() ?? '';
-  const period: ChartQueryState['period'] =
-    rawPeriod === 'custom' || start || end
-      ? 'custom'
-      : isPreset
-        ? (rawPeriod as Exclude<ChartPeriod, 'custom'>)
-        : '1Y';
-
-  const rawInterval = params.get('interval')?.trim().toLowerCase();
-  const interval: PriceInterval =
-    rawInterval === 'weekly' || rawInterval === 'monthly' ? rawInterval : 'daily';
-
-  return { listing, period, interval, customStart: start, customEnd: end };
+function normalizeExchange(raw: string | null | undefined): Exchange | null {
+  const upper = raw?.trim().toUpperCase();
+  return upper === 'NSE' || upper === 'BSE' ? upper : null;
 }
 
-function syncUrl(state: ChartQueryState) {
-  const params = new URLSearchParams();
-  if (state.listing) {
-    params.set('exchange', state.listing.exchange);
-    params.set('symbol', state.listing.symbol);
-    params.set('period', state.period);
-    params.set('interval', state.interval);
-    if (state.period === 'custom') {
-      if (state.customStart) params.set('start', state.customStart);
-      if (state.customEnd) params.set('end', state.customEnd);
-    }
+function parsePeriod(raw: string | null, hasCustomDates: boolean): ChartPeriod {
+  if (raw === 'custom' || hasCustomDates) return 'custom';
+  if (raw && PRESET_PERIODS.includes(raw as Exclude<ChartPeriod, 'custom'>)) {
+    return raw as Exclude<ChartPeriod, 'custom'>;
   }
-  const search = params.toString();
-  const nextUrl = search ? `${window.location.pathname}?${search}` : window.location.pathname;
-  window.history.replaceState(null, '', nextUrl);
+  return '1Y';
+}
+
+function parseInterval(raw: string | null): PriceInterval {
+  const lower = raw?.trim().toLowerCase();
+  return lower === 'weekly' || lower === 'monthly' ? lower : 'daily';
 }
 
 function computeSeriesSummary(bars: PriceBarResponse[], field: PriceField) {
@@ -113,32 +84,31 @@ function formatCorporateAction(action: CorporateActionResponse): string {
   return `Dividend ${formatInr(action.value)}/sh`;
 }
 
-/** Primary Phase 9 screen: stock search + interactive price chart with period/interval controls. */
+/** Stock search + interactive price chart with router URL state and lazy-loaded Recharts. */
 export function StockChartView() {
-  const [initial] = useState(parseInitialState);
-  const [listing, setListing] = useState<SelectedListing | null>(initial.listing);
-  const [period, setPeriod] = useState<ChartQueryState['period']>(initial.period);
-  const [interval, setInterval] = useState<PriceInterval>(initial.interval);
-  const [appliedStart, setAppliedStart] = useState(initial.customStart);
-  const [appliedEnd, setAppliedEnd] = useState(initial.customEnd);
+  const params = useParams<{ exchange?: string; symbol?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
-  const [showCustomInputs, setShowCustomInputs] = useState(initial.period === 'custom');
-  const [draftStart, setDraftStart] = useState(initial.customStart);
-  const [draftEnd, setDraftEnd] = useState(initial.customEnd);
+  const paramExchange = normalizeExchange(params.exchange ?? searchParams.get('exchange'));
+  const paramSymbol = (params.symbol ?? searchParams.get('symbol') ?? '').trim().toUpperCase();
+  const listing: SelectedListing | null = useMemo(
+    () => (paramExchange && paramSymbol ? { exchange: paramExchange, symbol: paramSymbol } : null),
+    [paramExchange, paramSymbol],
+  );
+
+  const appliedStart = searchParams.get('start')?.trim() ?? '';
+  const appliedEnd = searchParams.get('end')?.trim() ?? '';
+  const period = parsePeriod(searchParams.get('period'), Boolean(appliedStart || appliedEnd));
+  const interval = parseInterval(searchParams.get('interval'));
+
+  const [showCustomInputs, setShowCustomInputs] = useState(period === 'custom');
+  const [draftStart, setDraftStart] = useState(appliedStart);
+  const [draftEnd, setDraftEnd] = useState(appliedEnd);
   const [customError, setCustomError] = useState<string | null>(null);
 
   const [priceField, setPriceField] = useState<PriceField>('adj_close');
   const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
-
-  useEffect(() => {
-    syncUrl({
-      listing,
-      period,
-      interval,
-      customStart: appliedStart,
-      customEnd: appliedEnd,
-    });
-  }, [listing, period, interval, appliedStart, appliedEnd]);
 
   const canFetch = Boolean(listing && (period !== 'custom' || appliedStart || appliedEnd));
   const requestKey =
@@ -199,14 +169,39 @@ export function StockChartView() {
   const actions = requestKey && fetchResult?.key === requestKey ? fetchResult.actions : null;
   const error = requestKey && fetchResult?.key === requestKey ? fetchResult.error : null;
 
+  function buildQueryString(next: {
+    period?: ChartPeriod;
+    interval?: PriceInterval;
+    start?: string;
+    end?: string;
+  }) {
+    const nextParams = new URLSearchParams();
+    const nextPeriod = next.period ?? period;
+    const nextInterval = next.interval ?? interval;
+    nextParams.set('period', nextPeriod);
+    nextParams.set('interval', nextInterval);
+    if (nextPeriod === 'custom') {
+      const s = next.start ?? appliedStart;
+      const e = next.end ?? appliedEnd;
+      if (s) nextParams.set('start', s);
+      if (e) nextParams.set('end', e);
+    }
+    return nextParams;
+  }
+
   function handleSelectListing(item: ListingSearchItem) {
-    setListing({ exchange: item.exchange, symbol: item.symbol });
+    const qs = buildQueryString({});
+    void navigate(`/stocks/${item.exchange}/${encodeURIComponent(item.symbol)}?${qs.toString()}`);
   }
 
   function handleSelectPreset(nextPeriod: Exclude<ChartPeriod, 'custom'>) {
     setShowCustomInputs(false);
     setCustomError(null);
-    setPeriod(nextPeriod);
+    setSearchParams(buildQueryString({ period: nextPeriod }), { replace: true });
+  }
+
+  function handleSelectInterval(nextInterval: PriceInterval) {
+    setSearchParams(buildQueryString({ interval: nextInterval }), { replace: true });
   }
 
   function handleToggleCustom() {
@@ -231,9 +226,9 @@ export function StockChartView() {
       return;
     }
     setCustomError(null);
-    setAppliedStart(draftStart);
-    setAppliedEnd(draftEnd);
-    setPeriod('custom');
+    setSearchParams(buildQueryString({ period: 'custom', start: draftStart, end: draftEnd }), {
+      replace: true,
+    });
   }
 
   const bars = prices?.bars ?? [];
@@ -275,6 +270,14 @@ export function StockChartView() {
                 <span className="rounded bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700">
                   {listing.exchange}:{listing.symbol}
                 </span>
+                {prices && (
+                  <Link
+                    to={`/companies/${prices.listing.company_id}`}
+                    className="rounded border border-stone-200 px-2 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-50 hover:text-stone-900"
+                  >
+                    Fundamentals →
+                  </Link>
+                )}
                 {prices && !prices.listing.is_active && (
                   <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                     Inactive
@@ -317,7 +320,7 @@ export function StockChartView() {
                       key={opt.value}
                       type="button"
                       aria-pressed={selected}
-                      onClick={() => setInterval(opt.value)}
+                      onClick={() => handleSelectInterval(opt.value)}
                       className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                         selected
                           ? 'bg-white text-stone-900 shadow-xs'
@@ -423,7 +426,15 @@ export function StockChartView() {
               </div>
             )}
             {!loading && !error && prices && (
-              <PriceChart bars={bars} priceField={activeField} positive={positive} />
+              <Suspense
+                fallback={
+                  <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
+                    Loading chart…
+                  </div>
+                }
+              >
+                <LazyPriceChart bars={bars} priceField={activeField} positive={positive} />
+              </Suspense>
             )}
           </div>
 

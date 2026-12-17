@@ -86,15 +86,14 @@ listing at once. A failure rolls back only that listing. Each run is logged in `
 ## Frontend
 
 ```
-src/api/         typed fetch client (apiGet, ApiError) and one module per backend resource
-src/components/  presentational and screen components (StockSearch, PriceChart, StockChartView)
-src/utils/       Indian currency, compact number and date formatting helpers
+src/api/         typed fetch client (apiGet/apiPost/apiPatch/apiDelete, ApiError) and resource modules
+src/components/  screen and presentational components (ScreenerView, StockChartView, PriceChart, CompanyView, WatchlistsView, StockSearch, ErrorBoundary)
+src/utils/       Indian currency (₹, Cr/L), ratio/percent, missing-reason and date formatting helpers
 src/test/        Vitest setup
 ```
 
 - In development, the browser calls relative `/api/v1/...` URLs and Vite proxies them to the backend.
-- Plain `fetch` for now; a caching data-fetching library and a router arrive with the first
-  screens that need them (Phases 9 and 10).
+- Plain `fetch` + `react-router-dom` (`/`, `/screener`, `/chart`, `/stocks/:exchange/:symbol`, `/companies/:companyId`, `/watchlists`), with Recharts lazy-loaded on chart routes.
 - Tests live next to the code and stub `fetch`; they never need a running backend.
 
 ## Data
@@ -120,6 +119,6 @@ src/test/        Vitest setup
 7. Statement ingestion, screener, company and statements APIs (done)
 8. Watchlists API (done)
 9. Frontend price chart (done)
-10. Frontend screener, fundamentals and watchlists; hardening and CI
+10. Frontend screener, fundamentals and watchlists; hardening and CI (done)
 
 Later: intraday data, candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.

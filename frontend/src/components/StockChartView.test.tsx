@@ -1,7 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { StockChartView } from './StockChartView.tsx';
+
+beforeAll(async () => {
+  await import('./PriceChart.tsx');
+});
 
 function makePricesPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -56,12 +61,14 @@ function makePricesPayload(overrides: Record<string, unknown> = {}) {
 }
 
 describe('StockChartView', () => {
-  beforeEach(() => {
-    window.history.replaceState(null, '', '/');
-  });
-
   it('prompts the user to search when no stock is selected', () => {
-    render(<StockChartView />);
+    render(
+      <MemoryRouter initialEntries={['/chart']}>
+        <Routes>
+          <Route path="/chart" element={<StockChartView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
     expect(screen.getByText(/Search for an NSE or BSE stock above/i)).toBeInTheDocument();
   });
 
@@ -116,7 +123,14 @@ describe('StockChartView', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<StockChartView />);
+    render(
+      <MemoryRouter initialEntries={['/chart']}>
+        <Routes>
+          <Route path="/chart" element={<StockChartView />} />
+          <Route path="/stocks/:exchange/:symbol" element={<StockChartView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
 
     await user.type(screen.getByRole('combobox'), 'rel');
     await user.click(await screen.findByRole('option'));
@@ -126,10 +140,13 @@ describe('StockChartView', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('₹1,470.00')).toBeInTheDocument();
     expect(screen.getByText('+₹70.00 (+5.00%)')).toBeInTheDocument();
-    expect(screen.getByTestId('price-chart')).toBeInTheDocument();
+    expect(await screen.findByTestId('price-chart')).toBeInTheDocument();
     expect(screen.getByText('Dividend ₹10.00/sh')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Fundamentals/i })).toHaveAttribute(
+      'href',
+      '/companies/10',
+    );
 
-    // Switch interval to Weekly and period to 5Y -> truncated notice appears
     await user.click(screen.getByRole('button', { name: 'Weekly' }));
     await user.click(screen.getByRole('button', { name: '5Y' }));
 
@@ -144,10 +161,15 @@ describe('StockChartView', () => {
 
   it('validates custom date range and renders 404 errors cleanly', async () => {
     const user = userEvent.setup();
-    window.history.replaceState(null, '', '/?exchange=NSE&symbol=MISSING');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('not found', { status: 404 })));
 
-    render(<StockChartView />);
+    render(
+      <MemoryRouter initialEntries={['/stocks/NSE/MISSING']}>
+        <Routes>
+          <Route path="/stocks/:exchange/:symbol" element={<StockChartView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Listing NSE:MISSING was not found.',
     );
