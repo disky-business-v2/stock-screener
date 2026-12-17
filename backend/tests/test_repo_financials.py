@@ -7,8 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
+from app.domain.market_data import LineItem
 from app.models import Company, PeriodType, StatementType
-from app.repositories import CompanyRepository, FinancialsRepository, LineItem, MetricValue
+from app.repositories import CompanyRepository, FinancialsRepository, MetricValue
 from app.repositories._values import NOT_REPORTED
 
 FY24, FY25 = dt.date(2024, 3, 31), dt.date(2025, 3, 31)

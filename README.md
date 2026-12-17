@@ -3,8 +3,9 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 2 (database) complete: schema, Alembic migrations and repositories. The tables
-are empty until data ingestion arrives in Phases 3 and 4. Next: Phase 3 (market data providers).
+**Status:** Phase 3 (market data providers) complete: a provider interface with Yahoo Finance and
+offline fixture implementations. The database stays empty until the ingestion job arrives in
+Phase 4.
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
@@ -58,7 +59,8 @@ point `DATABASE_URL` at a folder outside OneDrive, e.g. `sqlite:///C:/stock-data
 
 ```bash
 cd backend
-.venv/Scripts/python -m pytest
+.venv/Scripts/python -m pytest                  # offline; never calls Yahoo
+.venv/Scripts/python -m pytest -m network       # optional live checks against Yahoo Finance
 .venv/Scripts/python -m ruff check .
 .venv/Scripts/python -m ruff format --check .
 ```
@@ -96,6 +98,8 @@ committed.
 | `LOG_LEVEL` | `INFO` | Python logging level |
 | `DATABASE_URL` | `sqlite:///./data/screener.db` | SQLAlchemy database URL |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call the API |
+| `MARKET_DATA_PROVIDER` | `yfinance` | `yfinance`, or `fixture` for offline development |
+| `FIXTURE_DATA_DIR` | (none) | Folder of `<EXCHANGE>_<SYMBOL>.json` files for the fixture provider |
 
 The frontend reads optional overrides from `frontend/.env.local` (see
 [frontend/.env.example](frontend/.env.example)). Only `VITE_*` variables reach the browser, so never put secrets there.
@@ -107,7 +111,9 @@ The frontend reads optional overrides from `frontend/.env.local` (see
 
 ## Data sources
 
-Market data will come from [yfinance](https://github.com/ranaroussi/yfinance), an unofficial Yahoo
-Finance client, behind a provider abstraction so other sources can be added. It is intended for
+Market data comes from [yfinance](https://github.com/ranaroussi/yfinance), an unofficial Yahoo
+Finance client, behind a provider abstraction so other sources can be added. NSE symbols map to
+`SYMBOL.NS` and BSE codes to `CODE.BO`. Yahoo's `Close` is already split-adjusted and its
+`Adj Close` is also dividend-adjusted. ISINs are often unavailable and are then left empty. It is intended for
 personal research; coverage of Indian fundamentals can be incomplete, and missing values are shown
 as missing, never as zero.

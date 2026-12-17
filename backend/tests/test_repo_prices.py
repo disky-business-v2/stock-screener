@@ -4,8 +4,9 @@ import math
 from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
+from app.domain.market_data import CorporateActionIn, DailyBar
 from app.models import CorporateActionType, Listing
-from app.repositories import CorporateActionIn, DailyBar, PriceRepository
+from app.repositories import PriceRepository
 
 D1, D2, D3 = dt.date(2025, 1, 1), dt.date(2025, 1, 2), dt.date(2025, 1, 3)
 

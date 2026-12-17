@@ -38,4 +38,7 @@ npm run dev
 - TypeScript is pinned to ~6.0 because typescript-eslint does not yet support TS 7.
 - Phase 2 done: SQLAlchemy 2 models, Alembic (batch mode, settings-driven URL), repositories,
   DB check in `/health`. `tests/test_migrations.py` fails if models and migrations drift.
-- Next: Phase 3 (MarketDataProvider interface, fixture provider, yfinance provider).
+- Phase 3 done: `MarketDataProvider`, `YFinanceProvider` (yfinance 1.x, lazy import, exceptions
+  enabled, HTTP 404 = unknown ticker), `FixtureProvider`, shared types in `app/domain/`.
+  Live checks: `pytest -m network` (excluded by default).
+- Next: Phase 4 (price ingestion: backfill, incremental updates, coverage, CLI).

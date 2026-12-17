@@ -49,6 +49,15 @@ core/  settings, logging
 - Repositories (`app/repositories/`) flush but never commit; the service or job owns the transaction.
 - Routes get a session from `SessionDep` (`app/api/deps.py`).
 
+## Market data providers
+
+- `MarketDataProvider` (`app/providers/base.py`) has four methods. `get_daily_bars(ref, start, end)` returns an inclusive date range; `start=None` means full history. The others are `get_corporate_actions`, `get_profile` and `get_statements`, which returns annual and quarterly income statement, balance sheet and cash flow.
+- Providers exchange the plain types in `app/domain/market_data.py` (`ListingRef`, `DailyBar`, ...), which the repositories also use. Missing values are `None`, never NaN or 0.
+- Errors: `SymbolNotFoundError` (unknown listing or no history at all) and `ProviderUnavailableError` (network failure, rate limit, HTTP 5xx: retry later). Both subclass `ProviderError`. A date range with no trading days returns `[]`, not an error.
+- `YFinanceProvider` turns on yfinance's exceptions (`yf.config.debug.hide_exceptions = False`). Otherwise a network failure would look like an empty result. Yahoo answers an unknown ticker with HTTP 404.
+- `FixtureProvider` serves in-memory data or JSON files and can be told to fail for chosen listings. `MARKET_DATA_PROVIDER` selects the provider through `create_provider(settings)`.
+- Unit tests use fake tickers and fixtures. `pytest -m network` runs a few live checks against Yahoo.
+
 ## Frontend
 
 ```
@@ -78,7 +87,7 @@ src/test/        Vitest setup
 
 1. Scaffold: repo layout, config, health endpoint, test runners. (done)
 2. Database: models, Alembic, repositories (done)
-3. Provider layer: interface, fixture provider, yfinance provider
+3. Provider layer: interface, fixture provider, yfinance provider (done)
 4. Price ingestion: backfill, incremental updates, coverage
 5. Price analytics and API: resampling, periods, metadata
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md`

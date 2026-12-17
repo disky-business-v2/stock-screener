@@ -1,34 +1,13 @@
 import datetime as dt
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.db.upsert import upsert
-from app.models import CorporateAction, CorporateActionType, DailyPriceBar, PriceCoverage
+from app.domain.market_data import CorporateActionIn, DailyBar
+from app.models import CorporateAction, DailyPriceBar, PriceCoverage
 from app.repositories._values import clean_float, clean_int
-
-
-@dataclass(frozen=True, slots=True)
-class DailyBar:
-    """A daily bar from a provider. Any value may be None (or NaN, which is stored as NULL)."""
-
-    date: dt.date
-    open: float | None
-    high: float | None
-    low: float | None
-    close: float | None
-    adj_close: float | None
-    volume: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class CorporateActionIn:
-    ex_date: dt.date
-    action_type: CorporateActionType
-    value: float
-
 
 _BAR_VALUE_COLUMNS = ("open", "high", "low", "close", "adj_close", "volume")
 

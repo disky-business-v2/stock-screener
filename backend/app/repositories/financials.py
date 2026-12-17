@@ -6,21 +6,9 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.db.upsert import upsert
+from app.domain.market_data import LineItem
 from app.models import Metric, PeriodType, StatementLineItem, StatementType
 from app.repositories._values import NOT_REPORTED, clean_float
-
-
-@dataclass(frozen=True, slots=True)
-class LineItem:
-    """A raw statement value from a provider. None or NaN is stored as NULL with a reason."""
-
-    statement: StatementType
-    period_type: PeriodType
-    period_end: dt.date
-    line_item: str
-    value: float | None
-    currency: str = "INR"
-    missing_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

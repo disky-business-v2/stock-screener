@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     # Comma-separated list of origins allowed to call the API (the Vite dev server by default).
     cors_origins: str = Field(default="http://localhost:5173")
 
+    # Where market data comes from: "yfinance" (Yahoo Finance) or "fixture" (JSON files in
+    # FIXTURE_DATA_DIR, for offline development).
+    market_data_provider: Literal["yfinance", "fixture"] = "yfinance"
+    fixture_data_dir: str | None = None
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
