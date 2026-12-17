@@ -1,0 +1,57 @@
+# Architecture
+
+A personal, single-user stock research app for Indian equities (NSE and BSE).
+
+## Principles
+
+- **Two independent apps.** `backend/` (FastAPI) and `frontend/` (React) have their own
+  dependencies, tests and config. They share only the HTTP API (`/api/v1`, OpenAPI schema).
+- **No external calls per request.** Market data is ingested into the database by an explicit
+  job; the API only reads the database.
+- **Provider-independent.** All market data goes through a `MarketDataProvider` interface.
+  yfinance is the first provider (`.NS` / `.BO` tickers); tests use a fixture provider and never hit the network.
+- **Missing data is explicit.** Missing values are stored as NULL, with a reason where it helps. They are never replaced with zero.
+- **Database-agnostic.** SQLite for development (no Docker needed), using portable SQLAlchemy
+  types and Alembic migrations so a later move to PostgreSQL is a URL change.
+- **Configuration via environment variables.** See `backend/.env.example`. No secrets in code.
+- **Minimalist UI.** One primary task per screen, sensible defaults, few visible controls,
+  advanced options behind progressive disclosure, a calm neutral palette, numbers formatted for
+  Indian readers (₹, lakh/crore).
+
+## Backend layers
+
+```
+api/ (routers)  →  services/ (business logic)  →  repositories/ (SQLAlchemy)  →  models/
+schemas/  Pydantic request/response DTOs
+providers/  MarketDataProvider interface, YFinanceProvider, FixtureProvider
+analytics/  pure Pandas functions: ratios, TTM, Indian FY, OHLCV resampling
+ingestion/  provider-independent backfill + incremental update pipeline and CLI
+core/  settings, logging
+```
+
+## Data
+
+- **Raw and derived data kept apart.** Statement line items and daily price bars are stored
+  as received, with `provider` and `fetched_at`. Ratios are computed into a separate metrics table and can always be recomputed.
+- **Indian fiscal year.** The year ending 31 Mar 2025 is FY2025, and Q1 is Apr–Jun. Each metric is tagged as annual, quarterly or TTM.
+- **Prices.** The maximum available daily OHLCV history (with adjusted close) is stored per listing.
+  Weekly and monthly bars are derived from daily bars. Coverage (first and last bar date) is tracked per
+  listing. Incremental updates re-fetch a small overlap. A new split or dividend triggers a
+  re-backfill of that one listing.
+- **Chart periods.** MAX, 10Y, 5Y, 3Y, 1Y, 6M, 3M, 1M, 1W and a custom range, anchored to each stock's
+  latest bar. A requested period longer than the listing's history is flagged as truncated.
+
+## Phases
+
+1. Scaffold: repo layout, config, health endpoint, test runners. (backend done; frontend pending Node.js)
+2. Database: models, Alembic, repositories
+3. Provider layer: interface, fixture provider, yfinance provider
+4. Price ingestion: backfill, incremental updates, coverage
+5. Price analytics and API: resampling, periods, metadata
+6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md`
+7. Statement ingestion, screener, company and statements APIs
+8. Watchlists API
+9. Frontend price chart
+10. Frontend screener, fundamentals and watchlists; hardening and CI
+
+Later: intraday data, candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.
