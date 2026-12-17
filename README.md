@@ -3,9 +3,10 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 5 (price analytics and API) complete: query daily, weekly or monthly OHLCV bars,
-chart periods (`MAX`, `10Y`..`1W`, custom range) and listing search over HTTP. Next: Phase 6
-(financial analytics: Indian FY helpers, TTM and ratios).
+**Status:** Phase 6 (financial analytics) complete: Indian FY/quarter helpers, provider label
+normalization, TTM aggregation, ratios/growth/valuation helpers and
+[docs/methodology.md](docs/methodology.md). Next: Phase 7 (statement ingestion, screener, company
+and statements APIs).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack

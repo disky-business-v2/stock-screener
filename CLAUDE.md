@@ -47,17 +47,21 @@ npm run dev
 - Phase 5 done: `app/analytics/prices.py` (`resolve_date_window`, `resample_bars` for daily,
   `W-FRI` weekly, `ME` monthly), `PriceService`, Pydantic schemas, and `/api/v1/listings` routes
   (`search`, `/{exchange}/{symbol}/prices`, `/{exchange}/{symbol}/corporate-actions`).
+- Phase 6 done: `app/analytics/fiscal_year.py` (Indian Apr–Mar FY/quarter helpers),
+  `app/analytics/statements.py` (provider label normalization & alias extraction),
+  `app/analytics/fundamentals.py` (rolling consecutive-quarter TTM, margins, returns, leverage,
+  YoY/3Y CAGR growth, valuation multiples, explicit `missing_reason` codes), and
+  `docs/methodology.md`.
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–5 of 10 are done. Five remain, in this order:
-6. Financial analytics: Indian FY helpers, TTM, ratios, `docs/methodology.md`.  <- NEXT
-7. Statement ingestion, screener, company and statements APIs.
+Phases 1–6 of 10 are done. Four remain, in this order:
+7. Statement ingestion, screener, company and statements APIs.  <- NEXT
 8. Watchlists API.
 9. Frontend price chart (first real screen).
 10. Frontend screener, fundamentals and watchlists; hardening and CI.
 
-Phases 6–8 are backend only; 9–10 build the UI. Begin Phase 6 by explaining its design
+Phases 7–8 are backend only; 9–10 build the UI. Begin Phase 7 by explaining its design
 decisions, as for every phase.
