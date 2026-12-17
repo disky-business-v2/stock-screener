@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.models import Company, Exchange, Listing
 
@@ -52,8 +52,10 @@ class ListingRepository:
         return self.session.get(Listing, listing_id)
 
     def get_by_symbol(self, exchange: Exchange, symbol: str) -> Listing | None:
-        stmt = select(Listing).where(
-            Listing.exchange == exchange, Listing.symbol == normalize_symbol(symbol)
+        stmt = (
+            select(Listing)
+            .options(joinedload(Listing.company))
+            .where(Listing.exchange == exchange, Listing.symbol == normalize_symbol(symbol))
         )
         return self.session.scalars(stmt).one_or_none()
 

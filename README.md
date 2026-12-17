@@ -3,8 +3,9 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 4 (price ingestion) complete: add stocks and load their full daily price history
-from the command line. Next: Phase 5 (price analytics and the prices API).
+**Status:** Phase 5 (price analytics and API) complete: query daily, weekly or monthly OHLCV bars,
+chart periods (`MAX`, `10Y`..`1W`, custom range) and listing search over HTTP. Next: Phase 6
+(financial analytics: Indian FY helpers, TTM and ratios).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
@@ -56,6 +57,14 @@ Ingestion is an explicit command; the API never calls Yahoo itself. From `backen
   Yahoo's adjusted prices change for its whole history.
 - `prices` exits with code 1 if any stock failed, so it can be scheduled (e.g. Windows Task
   Scheduler after market close). Temporary errors are retried automatically.
+
+### Prices API
+
+Once listings are ingested, query them via the FastAPI server (or `/docs`):
+
+- `GET /api/v1/listings/search?q=rel` — search active listings by symbol prefix or company name
+- `GET /api/v1/listings/{exchange}/{symbol}/prices?period=1Y&interval=daily` — daily, `weekly` (`W-FRI`) or `monthly` (`ME`) OHLCV bars with `coverage` and `range` (`truncated` flag) metadata; supports `MAX`, `10Y`, `5Y`, `3Y`, `1Y`, `6M`, `3M`, `1M`, `1W` or `start`/`end` (`period=custom`)
+- `GET /api/v1/listings/{exchange}/{symbol}/corporate-actions` — stored splits and dividends
 
 ### Database and migrations
 

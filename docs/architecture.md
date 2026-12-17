@@ -114,7 +114,7 @@ src/test/        Vitest setup
 2. Database: models, Alembic, repositories (done)
 3. Provider layer: interface, fixture provider, yfinance provider (done)
 4. Price ingestion: backfill, incremental updates, coverage (done)
-5. Price analytics and API: resampling, periods, metadata
+5. Price analytics and API: resampling, periods, metadata (done)
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md`
 7. Statement ingestion, screener, company and statements APIs
 8. Watchlists API

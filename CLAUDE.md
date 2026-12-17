@@ -44,20 +44,20 @@ npm run dev
 - Phase 4 done: `python -m app.ingestion {add,prices,status}`, `PriceIngestor` (backfill vs
   incremental, corporate-action and overlap staleness checks, retries, per-listing transactions),
   `ingestion_runs` table and `price_coverage.adjusted_through` (migration 0002).
+- Phase 5 done: `app/analytics/prices.py` (`resolve_date_window`, `resample_bars` for daily,
+  `W-FRI` weekly, `ME` monthly), `PriceService`, Pydantic schemas, and `/api/v1/listings` routes
+  (`search`, `/{exchange}/{symbol}/prices`, `/{exchange}/{symbol}/corporate-actions`).
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-Phases 1–4 of 10 are done (last commit: Phase 4). Six remain, in this order:
-5. Price analytics and API: weekly/monthly bars resampled from daily bars; chart periods (MAX,
-   10Y, 5Y, 3Y, 1Y, 6M, 3M, 1M, 1W, custom range) anchored to each stock's latest bar, flagged
-   when longer than the stock's history; price endpoints with coverage metadata.  <- NEXT
-6. Financial analytics: Indian FY helpers, TTM, ratios, `docs/methodology.md`.
+Phases 1–5 of 10 are done. Five remain, in this order:
+6. Financial analytics: Indian FY helpers, TTM, ratios, `docs/methodology.md`.  <- NEXT
 7. Statement ingestion, screener, company and statements APIs.
 8. Watchlists API.
 9. Frontend price chart (first real screen).
 10. Frontend screener, fundamentals and watchlists; hardening and CI.
 
-Phases 5–8 are backend only; 9–10 build the UI. Begin Phase 5 by explaining its design
+Phases 6–8 are backend only; 9–10 build the UI. Begin Phase 6 by explaining its design
 decisions, as for every phase.
