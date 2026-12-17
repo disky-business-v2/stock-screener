@@ -1,0 +1,182 @@
+"""Command line for ingestion jobs: python -m app.ingestion {add,prices,status} --help"""
+
+import argparse
+import logging
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TextIO
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import Settings, get_settings
+from app.db import create_db_engine, create_session_factory
+from app.domain.market_data import ListingRef
+from app.ingestion.clock import india_today
+from app.ingestion.listings import add_listings, read_listing_file
+from app.ingestion.prices import PriceIngestionConfig, PriceIngestor
+from app.models import IngestionRun, Listing, PriceCoverage, RunStatus
+from app.providers import MarketDataProvider, create_provider
+from app.repositories import ListingRepository
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m app.ingestion", description="Load market data into the database."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    add = commands.add_parser("add", help="add listings (fetches each company's profile)")
+    add.add_argument(
+        "listings", nargs="*", metavar="LISTING", help="e.g. NSE:RELIANCE, BSE:RELIANCE, TCS"
+    )
+    add.add_argument("--file", type=Path, help="file with one listing per line (# for comments)")
+
+    prices = commands.add_parser("prices", help="download or update daily prices")
+    prices.add_argument(
+        "listings", nargs="*", metavar="LISTING", help="default: all active listings"
+    )
+    prices.add_argument("--full", action="store_true", help="re-download the full history")
+
+    commands.add_parser("status", help="show price coverage and recent runs")
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    settings: Settings | None = None,
+    provider: MarketDataProvider | None = None,
+    out: TextIO = sys.stdout,
+) -> int:
+    """Entry point; returns the process exit code. Tests inject settings and a provider."""
+    args = build_parser().parse_args(argv)
+    settings = settings or get_settings()
+    logging.basicConfig(level=settings.log_level.upper(), format="%(levelname)s %(message)s")
+
+    engine = create_db_engine(settings.database_url)
+    try:
+        session_factory = create_session_factory(engine)
+        if args.command == "status":
+            return _status(session_factory, out)
+        provider = provider or create_provider(settings)
+        if args.command == "add":
+            return _add(session_factory, provider, args, out)
+        return _prices(session_factory, provider, settings, args, out)
+    except ValueError as exc:
+        print(f"error: {exc}", file=out)
+        return 2
+    finally:
+        engine.dispose()
+
+
+def _add(
+    session_factory: sessionmaker[Session],
+    provider: MarketDataProvider,
+    args: argparse.Namespace,
+    out: TextIO,
+) -> int:
+    refs = [ListingRef.parse(text) for text in args.listings]
+    if args.file is not None:
+        refs += read_listing_file(args.file.read_text(encoding="utf-8").splitlines())
+    if not refs:
+        raise ValueError("give at least one listing or --file")
+
+    results = add_listings(session_factory, provider, refs)
+    for result in results:
+        print(f"{str(result.ref):<20} {result.outcome:<7} {result.detail}", file=out)
+    added = sum(r.outcome == "added" for r in results)
+    failed = sum(r.outcome == "failed" for r in results)
+    print(
+        f"{added} added, {len(results) - added - failed} already present, {failed} failed", file=out
+    )
+    if added:
+        print("Next: python -m app.ingestion prices", file=out)
+    return 1 if failed else 0
+
+
+def _prices(
+    session_factory: sessionmaker[Session],
+    provider: MarketDataProvider,
+    settings: Settings,
+    args: argparse.Namespace,
+    out: TextIO,
+) -> int:
+    listing_ids: list[int] | None = None
+    if args.listings:
+        with session_factory() as session:
+            repo = ListingRepository(session)
+            listing_ids = []
+            for text in args.listings:
+                ref = ListingRef.parse(text)
+                listing = repo.get_by_symbol(ref.exchange, ref.symbol)
+                if listing is None:
+                    raise ValueError(f"{ref} is not in the database; add it first")
+                listing_ids.append(listing.id)
+
+    config = PriceIngestionConfig(
+        request_delay_seconds=settings.ingest_request_delay_seconds,
+        max_attempts=settings.ingest_max_attempts,
+        retry_backoff_seconds=settings.ingest_retry_backoff_seconds,
+        overlap_days=settings.price_overlap_days,
+    )
+    ingestor = PriceIngestor(session_factory, provider, config, today=india_today)
+    summary = ingestor.run(listing_ids, full=args.full)
+
+    for o in summary.outcomes:
+        if o.ok:
+            note = f" ({o.reason})" if o.reason else ""
+            print(f"{str(o.ref):<20} {o.mode:<8} {o.bars_written:>6} bars{note}", file=out)
+        else:
+            print(f"{str(o.ref):<20} FAILED   {o.error}", file=out)
+    failed = len(summary.failed)
+    print(
+        f"Run #{summary.run_id} {summary.status}: "
+        f"{len(summary.outcomes) - failed} succeeded, {failed} failed",
+        file=out,
+    )
+    return 0 if summary.status == RunStatus.SUCCEEDED else 1
+
+
+def _status(session_factory: sessionmaker[Session], out: TextIO) -> int:
+    with session_factory() as session:
+        rows = session.execute(
+            select(Listing, PriceCoverage)
+            .outerjoin(PriceCoverage, PriceCoverage.listing_id == Listing.id)
+            .order_by(Listing.exchange, Listing.symbol)
+        ).all()
+        runs = session.scalars(select(IngestionRun).order_by(IngestionRun.id.desc()).limit(5)).all()
+
+        if not rows:
+            print("No listings yet. Add some: python -m app.ingestion add NSE:RELIANCE", file=out)
+            return 0
+        print(f"{'LISTING':<20} {'FIRST':<10} {'LAST':<10} {'BARS':>6}  NOTE", file=out)
+        for listing, coverage in rows:
+            ref = f"{listing.exchange}:{listing.symbol}"
+            if coverage is None or coverage.bar_count == 0:
+                print(f"{ref:<20} {'-':<10} {'-':<10} {0:>6}  no prices yet", file=out)
+                continue
+            notes = [
+                n
+                for n, on in (
+                    ("inactive", not listing.is_active),
+                    ("needs backfill", coverage.needs_backfill),
+                )
+                if on
+            ]
+            print(
+                f"{ref:<20} {coverage.first_date!s:<10} {coverage.last_date!s:<10} "
+                f"{coverage.bar_count:>6}  {', '.join(notes)}",
+                file=out,
+            )
+        if runs:
+            print("\nRecent runs:", file=out)
+            for run in runs:
+                started = run.started_at.astimezone().strftime("%Y-%m-%d %H:%M")
+                print(
+                    f"  #{run.id:<4} {run.job:<8} {started}  {run.status:<9} "
+                    f"{run.succeeded}/{run.total} ok",
+                    file=out,
+                )
+    return 0

@@ -93,7 +93,7 @@ def history_frame(rows: dict[str, list[float]]) -> pd.DataFrame:
 
 def test_yahoo_ticker_suffixes() -> None:
     assert yahoo_ticker(REF) == "RELIANCE.NS"
-    assert yahoo_ticker(ListingRef(Exchange.BSE, "500325")) == "500325.BO"
+    assert yahoo_ticker(ListingRef(Exchange.BSE, "RELIANCE")) == "RELIANCE.BO"
 
 
 def test_full_history_converts_rows_and_keeps_missing_values_as_none() -> None:

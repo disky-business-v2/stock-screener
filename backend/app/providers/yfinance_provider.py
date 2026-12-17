@@ -1,4 +1,4 @@
-"""Yahoo Finance via the unofficial yfinance library (NSE: SYMBOL.NS, BSE: CODE.BO).
+"""Yahoo Finance via the unofficial yfinance library (NSE: SYMBOL.NS, BSE: SYMBOL.BO).
 
 yfinance is imported lazily, on first use, so the API server starts quickly.
 """

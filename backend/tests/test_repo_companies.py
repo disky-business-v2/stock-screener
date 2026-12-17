@@ -21,7 +21,7 @@ def test_listing_symbols_are_normalised_and_unique_per_exchange(
     assert repo.get_by_symbol(Exchange.NSE, " reliance ") is listing
     assert repo.get_by_symbol(Exchange.BSE, "RELIANCE") is None
 
-    bse = repo.add(company, Exchange.BSE, "500325")
+    bse = repo.add(company, Exchange.BSE, "RELIANCE")
     assert {item.exchange for item in company.listings} == {Exchange.NSE, Exchange.BSE}
     assert bse.currency == "INR"
 

@@ -3,9 +3,8 @@
 A personal stock research app for Indian equities (NSE and BSE): screen stocks on fundamentals,
 read financial statements, view long-term price charts and keep watchlists.
 
-**Status:** Phase 3 (market data providers) complete: a provider interface with Yahoo Finance and
-offline fixture implementations. The database stays empty until the ingestion job arrives in
-Phase 4.
+**Status:** Phase 4 (price ingestion) complete: add stocks and load their full daily price history
+from the command line. Next: Phase 5 (price analytics and the prices API).
 See [docs/architecture.md](docs/architecture.md) for the design and the phase plan.
 
 ## Stack
@@ -37,6 +36,26 @@ cp .env.example .env                  # optional; defaults work without it
 
 Then open http://localhost:8000/api/v1/health or the interactive docs at http://localhost:8000/docs.
 The health check also reports whether the database is reachable.
+
+### Loading market data
+
+Ingestion is an explicit command; the API never calls Yahoo itself. From `backend/`:
+
+```bash
+.venv/Scripts/python -m app.ingestion add NSE:RELIANCE NSE:TCS   # or: add --file my-stocks.txt
+.venv/Scripts/python -m app.ingestion prices                     # first run: full history
+.venv/Scripts/python -m app.ingestion prices                     # later runs: only new days
+.venv/Scripts/python -m app.ingestion status                     # coverage and recent runs
+```
+
+- A bare symbol means NSE. Prefer NSE: Yahoo's BSE history is sometimes much shorter (it has
+  only a few weeks for `BSE:RELIANCE`). For BSE use the trading symbol, e.g. `BSE:RELIANCE`.
+- A listing file has one listing per line; `#` starts a comment.
+- `prices --full` re-downloads everything; `prices NSE:TCS` updates just one stock.
+- A new split or dividend automatically triggers a full re-download of that stock, because
+  Yahoo's adjusted prices change for its whole history.
+- `prices` exits with code 1 if any stock failed, so it can be scheduled (e.g. Windows Task
+  Scheduler after market close). Temporary errors are retried automatically.
 
 ### Database and migrations
 
@@ -100,6 +119,10 @@ committed.
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call the API |
 | `MARKET_DATA_PROVIDER` | `yfinance` | `yfinance`, or `fixture` for offline development |
 | `FIXTURE_DATA_DIR` | (none) | Folder of `<EXCHANGE>_<SYMBOL>.json` files for the fixture provider |
+| `INGEST_REQUEST_DELAY_SECONDS` | `0.5` | Pause between stocks during ingestion |
+| `INGEST_MAX_ATTEMPTS` | `3` | Attempts per stock for temporary errors (network, rate limits) |
+| `INGEST_RETRY_BACKOFF_SECONDS` | `2.0` | First retry wait; doubles on each further retry |
+| `PRICE_OVERLAP_DAYS` | `7` | Calendar days before the last stored bar that an update re-reads |
 
 The frontend reads optional overrides from `frontend/.env.local` (see
 [frontend/.env.example](frontend/.env.example)). Only `VITE_*` variables reach the browser, so never put secrets there.
@@ -113,7 +136,7 @@ The frontend reads optional overrides from `frontend/.env.local` (see
 
 Market data comes from [yfinance](https://github.com/ranaroussi/yfinance), an unofficial Yahoo
 Finance client, behind a provider abstraction so other sources can be added. NSE symbols map to
-`SYMBOL.NS` and BSE codes to `CODE.BO`. Yahoo's `Close` is already split-adjusted and its
+`SYMBOL.NS` and BSE symbols to `SYMBOL.BO`; use BSE trading symbols (`BSE:RELIANCE`), not numeric scrip codes, which Yahoo does not recognise. Yahoo's `Close` is already split-adjusted and its
 `Adj Close` is also dividend-adjusted. ISINs are often unavailable and are then left empty. It is intended for
 personal research; coverage of Indian fundamentals can be incomplete, and missing values are shown
 as missing, never as zero.

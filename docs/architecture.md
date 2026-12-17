@@ -58,6 +58,31 @@ core/  settings, logging
 - `FixtureProvider` serves in-memory data or JSON files and can be told to fail for chosen listings. `MARKET_DATA_PROVIDER` selects the provider through `create_provider(settings)`.
 - Unit tests use fake tickers and fixtures. `pytest -m network` runs a few live checks against Yahoo.
 
+## Price ingestion
+
+`python -m app.ingestion` runs `add` (create company and listing from the provider's profile; a
+matching ISIN attaches the listing to an existing company), `prices` and `status`.
+`PriceIngestor` (`app/ingestion/prices.py`) processes each listing in its own transaction:
+
+1. Upsert the provider's corporate actions.
+2. Choose a **full backfill** (download the maximum history and replace stored bars) when:
+   - there is no stored history,
+   - `--full` was given, or `needs_backfill` is set,
+   - a split or dividend dated today or earlier is not yet reflected: it is newly seen, or its
+     ex-date is after `price_coverage.adjusted_through`, the latest action the stored history includes.
+     Actions announced for a future date trigger the backfill once that date passes.
+3. Otherwise do an **incremental update**: re-fetch from the last stored bar minus
+   `PRICE_OVERLAP_DAYS` and upsert. If a re-fetched bar in the overlap differs from the stored
+   one by more than 0.1% (close or adjusted close), the history was re-adjusted and a full
+   backfill is done instead. The newest stored bar is excluded, since it may have been a partial
+   intraday bar.
+4. Refresh `price_coverage`; after a backfill, set `adjusted_through`.
+
+Rows with no price at all are skipped. "Today" is the India date (fixed +05:30 offset).
+`ProviderUnavailableError` is retried with exponential backoff; other provider errors fail the
+listing at once. A failure rolls back only that listing. Each run is logged in `ingestion_runs`
+(status, counts, per-listing errors). A run interrupted mid-way stays `running`.
+
 ## Frontend
 
 ```
@@ -88,7 +113,7 @@ src/test/        Vitest setup
 1. Scaffold: repo layout, config, health endpoint, test runners. (done)
 2. Database: models, Alembic, repositories (done)
 3. Provider layer: interface, fixture provider, yfinance provider (done)
-4. Price ingestion: backfill, incremental updates, coverage
+4. Price ingestion: backfill, incremental updates, coverage (done)
 5. Price analytics and API: resampling, periods, metadata
 6. Financial analytics: FY helpers, TTM, ratios, `docs/methodology.md`
 7. Statement ingestion, screener, company and statements APIs

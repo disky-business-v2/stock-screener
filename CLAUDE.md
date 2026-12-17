@@ -41,4 +41,8 @@ npm run dev
 - Phase 3 done: `MarketDataProvider`, `YFinanceProvider` (yfinance 1.x, lazy import, exceptions
   enabled, HTTP 404 = unknown ticker), `FixtureProvider`, shared types in `app/domain/`.
   Live checks: `pytest -m network` (excluded by default).
-- Next: Phase 4 (price ingestion: backfill, incremental updates, coverage, CLI).
+- Phase 4 done: `python -m app.ingestion {add,prices,status}`, `PriceIngestor` (backfill vs
+  incremental, corporate-action and overlap staleness checks, retries, per-listing transactions),
+  `ingestion_runs` table and `price_coverage.adjusted_through` (migration 0002).
+- Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
+- Next: Phase 5 (price analytics and API: resampling, chart periods, metadata).

@@ -38,8 +38,11 @@ class PriceCoverage(Base):
     last_date: Mapped[dt.date | None]
     bar_count: Mapped[int] = mapped_column(default=0)
     last_fetched_at: Mapped[dt.datetime | None]
-    # Set when a new split or dividend means the stored adjusted history is stale.
+    # Set to force a full re-download (e.g. by `prices --full` or a failed consistency check).
     needs_backfill: Mapped[bool] = mapped_column(default=False)
+    # Latest split/dividend ex-date already reflected in the stored (adjusted) history. A known
+    # action dated after this, and on or before today, means the history must be re-downloaded.
+    adjusted_through: Mapped[dt.date | None]
     updated_at: Mapped[dt.datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 

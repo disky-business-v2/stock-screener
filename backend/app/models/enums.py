@@ -25,6 +25,13 @@ class CorporateActionType(StrEnum):
     DIVIDEND = "dividend"
 
 
+class RunStatus(StrEnum):
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"  # some listings failed
+    FAILED = "failed"  # every listing failed
+
+
 def str_enum(enum_cls: type[StrEnum], name: str) -> Enum:
     """Store an enum as its string value in a VARCHAR with a CHECK constraint.
 

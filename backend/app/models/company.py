@@ -30,8 +30,9 @@ class Company(Base):
 class Listing(Base):
     """A company's listing on one exchange. Prices, coverage and watchlist items attach here.
 
-    `symbol` is the exchange's own code (e.g. RELIANCE on NSE, 500325 on BSE); providers map it
-    to their own ticker format (e.g. RELIANCE.NS for yfinance).
+    `symbol` is the listing's trading symbol (e.g. RELIANCE on both NSE and BSE); providers map
+    it to their own ticker format (RELIANCE.NS / RELIANCE.BO for yfinance). Use BSE trading
+    symbols, not numeric BSE scrip codes: Yahoo does not know 500325.BO.
     """
 
     __tablename__ = "listings"

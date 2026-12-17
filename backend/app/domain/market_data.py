@@ -22,6 +22,23 @@ class ListingRef:
     def __str__(self) -> str:
         return f"{self.exchange}:{self.symbol}"
 
+    @classmethod
+    def parse(cls, text: str, *, default_exchange: Exchange = Exchange.NSE) -> "ListingRef":
+        """Parse "NSE:RELIANCE", "bse:reliance" or a bare "RELIANCE" (default exchange)."""
+        exchange_text, sep, symbol = text.strip().rpartition(":")
+        if not sep:
+            return cls(default_exchange, symbol)
+        try:
+            exchange = Exchange(exchange_text.strip().upper())
+        except ValueError:
+            choices = ", ".join(e.value for e in Exchange)
+            raise ValueError(
+                f"Unknown exchange {exchange_text!r} in {text!r} ({choices})"
+            ) from None
+        if not symbol.strip():
+            raise ValueError(f"Missing symbol in {text!r}")
+        return cls(exchange, symbol)
+
 
 @dataclass(frozen=True, slots=True)
 class DailyBar:
