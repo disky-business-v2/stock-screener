@@ -14,12 +14,28 @@ describe('App', () => {
   });
 
   it('shows Connected with version details when the backend is healthy', async () => {
-    const health = { status: 'ok', version: '0.1.0', environment: 'development' };
+    const health = { status: 'ok', version: '0.1.0', environment: 'development', database: 'ok' };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(health)));
     render(<App />);
 
     expect(await screen.findByText('Connected')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveAttribute('title', 'API v0.1.0 (development)');
+    expect(screen.getByRole('status')).toHaveAttribute(
+      'title',
+      'API v0.1.0 (development), database ok',
+    );
+  });
+
+  it('shows Database unavailable when the backend reports a degraded database', async () => {
+    const health = {
+      status: 'degraded',
+      version: '0.1.0',
+      environment: 'development',
+      database: 'unavailable',
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(health)));
+    render(<App />);
+
+    expect(await screen.findByText('Database unavailable')).toBeInTheDocument();
   });
 
   it('shows Server unreachable when the backend is down', async () => {

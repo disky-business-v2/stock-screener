@@ -29,6 +29,26 @@ ingestion/  provider-independent backfill + incremental update pipeline and CLI
 core/  settings, logging
 ```
 
+## Database schema
+
+| Table | Holds | Key |
+|---|---|---|
+| `companies` | name, ISIN, sector, industry | `id`; ISIN unique |
+| `listings` | a company's listing on NSE or BSE (exchange symbol, currency) | `id`; (exchange, symbol) unique |
+| `price_bars_daily` | raw daily OHLCV + adjusted close, `provider`, `fetched_at` | (listing, date) |
+| `price_coverage` | first/last bar date, bar count, last fetch, `needs_backfill` | listing |
+| `corporate_actions` | splits (new shares per old share) and dividends (₹/share) | (listing, ex-date, type) |
+| `statement_line_items` | raw statement values with the provider's labels, in absolute ₹ | (company, statement, period type, period end, label, provider) |
+| `metrics` | derived values tagged annual/quarterly/TTM with fiscal year and quarter | (company, metric, period type, period end) |
+| `watchlists`, `watchlist_items` | named lists of listings | name unique; (watchlist, listing) |
+
+- Fundamentals belong to companies; prices, coverage and watchlist entries belong to listings.
+- A financial value may be NULL only with a `missing_reason` (CHECK constraint). Provider NaNs become NULL.
+- Enums are VARCHAR + CHECK, timestamps are timezone-aware UTC and prices are double precision. These are portable to PostgreSQL.
+- Writes use `INSERT ... ON CONFLICT DO UPDATE`, so re-running an ingestion is idempotent.
+- Repositories (`app/repositories/`) flush but never commit; the service or job owns the transaction.
+- Routes get a session from `SessionDep` (`app/api/deps.py`).
+
 ## Frontend
 
 ```
@@ -57,7 +77,7 @@ src/test/        Vitest setup
 ## Phases
 
 1. Scaffold: repo layout, config, health endpoint, test runners. (done)
-2. Database: models, Alembic, repositories
+2. Database: models, Alembic, repositories (done)
 3. Provider layer: interface, fixture provider, yfinance provider
 4. Price ingestion: backfill, incremental updates, coverage
 5. Price analytics and API: resampling, periods, metadata

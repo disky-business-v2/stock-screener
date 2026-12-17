@@ -24,6 +24,7 @@ Personal, single-user Indian equities (NSE/BSE) stock screener. The design and p
 cd backend
 .venv/Scripts/python -m pytest
 .venv/Scripts/python -m ruff check . && .venv/Scripts/python -m ruff format --check .
+.venv/Scripts/python -m alembic upgrade head
 .venv/Scripts/python -m uvicorn app.main:app --reload
 
 cd ../frontend
@@ -35,4 +36,6 @@ npm run dev
 - Phase 1 done: backend scaffold (FastAPI, settings, `/api/v1/health`) and frontend shell
   (Vite + React + TS + Tailwind v4, Vitest/RTL, ESLint, Prettier, dev proxy to the backend).
 - TypeScript is pinned to ~6.0 because typescript-eslint does not yet support TS 7.
-- Next: Phase 2 (SQLAlchemy models, Alembic, repositories).
+- Phase 2 done: SQLAlchemy 2 models, Alembic (batch mode, settings-driven URL), repositories,
+  DB check in `/health`. `tests/test_migrations.py` fails if models and migrations drift.
+- Next: Phase 3 (MarketDataProvider interface, fixture provider, yfinance provider).

@@ -3,9 +3,10 @@ import { apiGet } from './client.ts';
 
 /** Mirrors the backend's HealthResponse schema (GET /api/v1/health). */
 export interface HealthResponse {
-  status: string;
+  status: 'ok' | 'degraded';
   version: string;
   environment: string;
+  database: 'ok' | 'unavailable';
 }
 
 export type BackendStatus =
