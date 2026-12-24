@@ -52,3 +52,19 @@ def test_enum_values_are_checked_by_the_database(engine: Engine, company: Compan
             ),
             {"cid": company.id},
         )
+
+
+@pytest.mark.parametrize(
+    "raw_url",
+    [
+        "postgresql://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+        "postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+        "postgresql+psycopg://user:pass@ep-demo.neon.tech/neondb?sslmode=require",
+    ],
+)
+def test_postgres_urls_use_psycopg3_driver(raw_url: str) -> None:
+    engine = create_db_engine(raw_url)
+    try:
+        assert engine.url.drivername == "postgresql+psycopg"
+    finally:
+        engine.dispose()

@@ -10,6 +10,9 @@ from sqlalchemy.pool import StaticPool
 def create_db_engine(database_url: str, *, echo: bool = False) -> Engine:
     """Create an engine for any SQLAlchemy URL, with SQLite-specific setup where needed."""
     url = make_url(database_url)
+    # Neon/Render URLs use postgresql:// or postgres://; map them to psycopg (v3), not psycopg2.
+    if url.drivername in ("postgresql", "postgres"):
+        url = url.set(drivername="postgresql+psycopg")
     kwargs: dict[str, Any] = {"echo": echo}
 
     is_sqlite = url.get_backend_name() == "sqlite"
