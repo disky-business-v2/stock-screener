@@ -9,6 +9,7 @@ description = "FastAPI backend for an Indian equities (NSE/BSE) stock screener"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    "psycopg[binary]",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.12",
     "pydantic-settings>=2.6",
