@@ -95,12 +95,14 @@ describe('WatchlistsView', () => {
     // Remove item
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(
-      await screen.findByText('This watchlist is empty. Search for a stock above to add it.'),
+      await screen.findByText(
+        'This screener is empty. Search for a stock above or add stocks from All Stocks.',
+      ),
     ).toBeInTheDocument();
 
-    // Create new watchlist
-    await user.type(screen.getByLabelText('New watchlist name'), 'IT Picks');
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    // Create new screener
+    await user.type(screen.getByLabelText('New screener name'), 'IT Picks');
+    await user.click(screen.getByRole('button', { name: '+ Create' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'IT Picks' })).toBeInTheDocument();
     });

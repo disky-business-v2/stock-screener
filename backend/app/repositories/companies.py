@@ -100,6 +100,7 @@ class ListingRepository:
             .order_by(
                 case((func.upper(Listing.symbol) == text.upper(), 0), else_=1),
                 Listing.symbol,
+                case((Listing.exchange == Exchange.NSE, 0), else_=1),
                 Listing.exchange,
             )
             .limit(limit)

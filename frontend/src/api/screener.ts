@@ -12,8 +12,6 @@ export const DEFAULT_SCREENER_COLUMNS = [
   'pb_ratio',
   'roe',
   'roce',
-  'revenue_growth_yoy',
-  'debt_to_equity',
 ] as const;
 
 export interface ScreenerMetricCatalogItem {
@@ -75,10 +73,26 @@ export interface ScreenerQueryResponse {
   offset: number;
   columns: string[];
   rows: ScreenerRow[];
+  latest_trading_day?: string | null;
+}
+
+export interface ScreenerSectorsResponse {
+  items: string[];
 }
 
 export function fetchScreenerMetrics(signal?: AbortSignal): Promise<ScreenerMetricCatalogResponse> {
   return apiGet<ScreenerMetricCatalogResponse>('/screener/metrics', { signal });
+}
+
+export function fetchScreenerSectors(signal?: AbortSignal): Promise<ScreenerSectorsResponse> {
+  return apiGet<ScreenerSectorsResponse>('/screener/sectors', { signal });
+}
+
+export interface ScreenerEnrichResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped_fresh?: number;
 }
 
 export function queryScreener(
@@ -86,4 +100,11 @@ export function queryScreener(
   signal?: AbortSignal,
 ): Promise<ScreenerQueryResponse> {
   return apiPost<ScreenerQueryResponse>('/screener/query', request, { signal });
+}
+
+export function enrichScreenerSymbols(
+  symbols: string[],
+  signal?: AbortSignal,
+): Promise<ScreenerEnrichResponse> {
+  return apiPost<ScreenerEnrichResponse>('/screener/enrich', { symbols }, { signal });
 }

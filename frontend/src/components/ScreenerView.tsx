@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../api/client.ts';
 import type { Exchange } from '../api/listings.ts';
 import {
   DEFAULT_SCREENER_COLUMNS,
+  enrichScreenerSymbols,
   fetchScreenerMetrics,
+  fetchScreenerSectors,
   queryScreener,
   type FilterOperator,
   type PeriodType,
@@ -13,7 +15,12 @@ import {
   type ScreenerQueryResponse,
   type ScreenerRow,
 } from '../api/screener.ts';
-import { addWatchlistItem, fetchWatchlists, type WatchlistSummary } from '../api/watchlists.ts';
+import {
+  addWatchlistItem,
+  createWatchlist,
+  fetchWatchlists,
+  type WatchlistSummary,
+} from '../api/watchlists.ts';
 import {
   formatDate,
   formatInr,
@@ -52,11 +59,11 @@ interface QueryFetchState {
 /** Default landing screen: multi-filter NSE/BSE stock screener with sorting and pagination. */
 export function ScreenerView() {
   const [catalog, setCatalog] = useState<ScreenerMetricCatalogItem[]>([]);
+  const [sectors, setSectors] = useState<string[]>([]);
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sectorInput, setSectorInput] = useState('');
-  const [debouncedSector, setDebouncedSector] = useState('');
+  const [sector, setSector] = useState('');
   const [exchange, setExchange] = useState<Exchange | ''>('');
 
   const [filters, setFilters] = useState<ScreenerFilter[]>([]);
@@ -77,10 +84,15 @@ export function ScreenerView() {
   const [draftPeriod, setDraftPeriod] = useState<PeriodType>('ttm');
   const [filterError, setFilterError] = useState<string | null>(null);
 
-  // Watchlist quick-add popover state
+  // Screener quick-add popover state
   const [watchlistPickerRow, setWatchlistPickerRow] = useState<ScreenerRow | null>(null);
   const [watchlists, setWatchlists] = useState<WatchlistSummary[] | null>(null);
   const [watchlistNotice, setWatchlistNotice] = useState<string | null>(null);
+  const [newScreenerName, setNewScreenerName] = useState('');
+  const [pageJumpInput, setPageJumpInput] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+  const [enrichingCount, setEnrichingCount] = useState(0);
+  const attemptedEnrichRef = useRef<Set<string>>(new Set());
 
   const [fetchState, setFetchState] = useState<QueryFetchState | null>(null);
 
@@ -89,17 +101,21 @@ export function ScreenerView() {
     fetchScreenerMetrics(controller.signal)
       .then((res) => setCatalog(res.items))
       .catch(() => {});
+    fetchScreenerSectors(controller.signal)
+      .then((res) => {
+        if (Array.isArray(res.items)) setSectors(res.items);
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-      setDebouncedSector(sectorInput.trim());
       setOffset(0);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [searchInput, sectorInput]);
+  }, [searchInput]);
 
   const catalogMap = useMemo(() => {
     const map = new Map<string, ScreenerMetricCatalogItem>();
@@ -110,7 +126,7 @@ export function ScreenerView() {
   const requestPayload = useMemo(
     () => ({
       filters,
-      sector: debouncedSector || null,
+      sector: sector || null,
       exchange: exchange || null,
       query: debouncedSearch || null,
       columns,
@@ -122,7 +138,7 @@ export function ScreenerView() {
     }),
     [
       filters,
-      debouncedSector,
+      sector,
       exchange,
       debouncedSearch,
       columns,
@@ -133,7 +149,7 @@ export function ScreenerView() {
     ],
   );
 
-  const requestKey = JSON.stringify(requestPayload);
+  const requestKey = `${JSON.stringify(requestPayload)}#${reloadTick}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,6 +171,65 @@ export function ScreenerView() {
   const loading = fetchState?.key !== requestKey;
   const response = fetchState?.key === requestKey ? fetchState.data : null;
   const error = fetchState?.key === requestKey ? fetchState.error : null;
+
+  // Dynamically refresh visible NSE rows that are stale (not from latest trading day) or uncomputed.
+  useEffect(() => {
+    if (!response || response.rows.length === 0) return;
+    const tradingDay = response.latest_trading_day;
+    const staleSymbols: string[] = [];
+    for (const row of response.rows) {
+      if (row.exchange !== 'NSE' || !row.symbol) continue;
+      if (attemptedEnrichRef.current.has(row.symbol)) continue;
+      const isStaleDate = tradingDay ? !row.latest_price_date || row.latest_price_date < tradingDay : false;
+      const hasUncomputedMetric = Object.values(row.metrics).some(
+        (cell) => cell.missing_reason === 'not_computed',
+      );
+      const missingCore =
+        row.latest_close === null ||
+        row.metrics.market_cap?.value === null ||
+        row.metrics.pe_ratio?.value === null ||
+        row.metrics.pb_ratio?.value === null ||
+        row.metrics.roe?.value === null ||
+        row.metrics.roce?.value === null;
+      if (isStaleDate || hasUncomputedMetric || missingCore) {
+        attemptedEnrichRef.current.add(row.symbol);
+        staleSymbols.push(row.symbol);
+      }
+    }
+    if (staleSymbols.length === 0) return;
+
+    const controller = new AbortController();
+    let active = true;
+    const batch = staleSymbols.slice(0, 25);
+
+    Promise.resolve()
+      .then(() => {
+        if (active) setEnrichingCount(batch.length);
+        return enrichScreenerSymbols(batch, controller.signal);
+      })
+      .then((res) => {
+        if (!active) return;
+        if (res.succeeded > 0) {
+          setReloadTick((t) => t + 1);
+          fetchScreenerSectors(controller.signal)
+            .then((s) => {
+              if (active && Array.isArray(s.items)) setSectors(s.items);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Non-blocking: table continues showing available cached data.
+      })
+      .finally(() => {
+        if (active) setEnrichingCount(0);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [response]);
 
   function metricMeta(key: string): { label: string; format: MetricFormat; period?: PeriodType } {
     const cat = catalogMap.get(key);
@@ -240,13 +315,12 @@ export function ScreenerView() {
     }
     setWatchlistPickerRow(row);
     setWatchlistNotice(null);
-    if (watchlists === null) {
-      try {
-        const res = await fetchWatchlists();
-        setWatchlists(res.items);
-      } catch {
-        setWatchlists([]);
-      }
+    setNewScreenerName('');
+    try {
+      const res = await fetchWatchlists();
+      setWatchlists(res.items);
+    } catch {
+      setWatchlists([]);
     }
   }
 
@@ -257,7 +331,23 @@ export function ScreenerView() {
       setWatchlistNotice(`Added ${row.symbol} to ${wl.name}`);
       setWatchlistPickerRow(null);
     } catch (err: unknown) {
-      setWatchlistNotice(err instanceof Error ? err.message : 'Failed to add to watchlist.');
+      setWatchlistNotice(err instanceof Error ? err.message : 'Failed to add to screener.');
+    }
+  }
+
+  async function handleCreateAndAddScreener(event: React.FormEvent, row: ScreenerRow) {
+    event.preventDefault();
+    const cleaned = newScreenerName.trim();
+    if (!cleaned || !row.exchange || !row.symbol) return;
+    try {
+      const created = await createWatchlist(cleaned);
+      await addWatchlistItem(created.id, { exchange: row.exchange, symbol: row.symbol });
+      setWatchlists((prev) => (prev ? [...prev, created] : [created]));
+      setNewScreenerName('');
+      setWatchlistNotice(`Created "${created.name}" and added ${row.symbol}`);
+      setWatchlistPickerRow(null);
+    } catch (err: unknown) {
+      setWatchlistNotice(err instanceof Error ? err.message : 'Failed to create screener.');
     }
   }
 
@@ -265,6 +355,29 @@ export function ScreenerView() {
   const total = response?.total ?? 0;
   const startIdx = total === 0 ? 0 : offset + 1;
   const endIdx = Math.min(offset + PAGE_SIZE, total);
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  function goToPage(page: number) {
+    const clamped = Math.max(1, Math.min(totalPages, page));
+    setOffset((clamped - 1) * PAGE_SIZE);
+  }
+
+  function buildPageNumbers(current: number, maxPage: number): (number | 'ellipsis')[] {
+    if (maxPage <= 7) {
+      return Array.from({ length: maxPage }, (_, i) => i + 1);
+    }
+    const pages: (number | 'ellipsis')[] = [1];
+    const windowStart = Math.max(2, current - 1);
+    const windowEnd = Math.min(maxPage - 1, current + 1);
+    if (windowStart > 2) pages.push('ellipsis');
+    for (let p = windowStart; p <= windowEnd; p += 1) pages.push(p);
+    if (windowEnd < maxPage - 1) pages.push('ellipsis');
+    pages.push(maxPage);
+    return pages;
+  }
+
+  const pageNumbers = buildPageNumbers(currentPage, totalPages);
 
   return (
     <div className="space-y-5">
@@ -278,14 +391,22 @@ export function ScreenerView() {
             placeholder="Filter by symbol or company…"
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-500 focus:outline-none sm:w-56"
           />
-          <input
-            type="text"
+          <select
             aria-label="Filter by sector"
-            value={sectorInput}
-            onChange={(e) => setSectorInput(e.target.value)}
-            placeholder="Sector (e.g. IT, Energy)"
-            className="w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-stone-500 focus:outline-none sm:w-44"
-          />
+            value={sector}
+            onChange={(e) => {
+              setSector(e.target.value);
+              setOffset(0);
+            }}
+            className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-sm text-stone-700 focus:border-stone-500 focus:outline-none sm:w-48"
+          >
+            <option value="">All sectors</option>
+            {sectors.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
           <select
             aria-label="Filter by exchange"
             value={exchange}
@@ -302,6 +423,15 @@ export function ScreenerView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {enrichingCount > 0 && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"
+            >
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+              Fetching metrics ({enrichingCount})…
+            </span>
+          )}
           <button
             type="button"
             aria-expanded={showFilters}
@@ -619,22 +749,22 @@ export function ScreenerView() {
                             onClick={() => void openWatchlistPicker(row)}
                             className="rounded border border-stone-200 px-2 py-0.5 text-xs text-stone-600 hover:bg-stone-100 hover:text-stone-900"
                           >
-                            + Watch
+                            + Screener
                           </button>
                         </div>
                       )}
                       {watchlistPickerRow?.company_id === row.company_id && (
-                        <div className="absolute right-3 z-20 mt-1 w-48 rounded-lg border border-stone-200 bg-white py-1 text-left shadow-lg">
+                        <div className="absolute right-3 z-20 mt-1 w-60 rounded-lg border border-stone-200 bg-white py-1.5 text-left shadow-lg">
+                          <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-stone-400">
+                            Add to screener
+                          </div>
                           {watchlists === null && (
                             <p className="px-3 py-2 text-xs text-stone-500">Loading…</p>
                           )}
                           {watchlists !== null && watchlists.length === 0 && (
-                            <Link
-                              to="/watchlists"
-                              className="block px-3 py-2 text-xs text-stone-600 hover:bg-stone-50"
-                            >
-                              Create a watchlist first →
-                            </Link>
+                            <p className="px-3 py-1.5 text-xs text-stone-500">
+                              No screeners yet. Create one below:
+                            </p>
                           )}
                           {watchlists?.map((wl) => (
                             <button
@@ -646,6 +776,25 @@ export function ScreenerView() {
                               {wl.name}
                             </button>
                           ))}
+                          <form
+                            onSubmit={(e) => void handleCreateAndAddScreener(e, row)}
+                            className="mt-1 flex items-center gap-1.5 border-t border-stone-100 px-2 pt-2"
+                          >
+                            <input
+                              type="text"
+                              aria-label="New screener name"
+                              value={newScreenerName}
+                              onChange={(e) => setNewScreenerName(e.target.value)}
+                              placeholder="New screener…"
+                              className="min-w-0 flex-1 rounded border border-stone-300 px-2 py-1 text-xs text-stone-900 placeholder:text-stone-400 focus:border-stone-500 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="rounded bg-stone-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-stone-800"
+                            >
+                              Add
+                            </button>
+                          </form>
                         </div>
                       )}
                     </td>
@@ -657,28 +806,79 @@ export function ScreenerView() {
         )}
 
         {response && total > 0 && (
-          <div className="flex items-center justify-between border-t border-stone-100 px-4 py-3 text-xs text-stone-500">
+          <div className="flex flex-col gap-3 border-t border-stone-100 px-4 py-3 text-xs text-stone-500 sm:flex-row sm:items-center sm:justify-between">
             <span>
-              Showing {startIdx}–{endIdx} of {total}
+              Showing {startIdx.toLocaleString('en-IN')}–{endIdx.toLocaleString('en-IN')} of{' '}
+              {total.toLocaleString('en-IN')}
             </span>
-            <div className="flex items-center gap-2">
+
+            <nav aria-label="Pagination" className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
-                disabled={offset === 0}
-                onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+                disabled={currentPage <= 1}
+                onClick={() => goToPage(currentPage - 1)}
                 className="rounded border border-stone-200 px-2.5 py-1 text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 Previous
               </button>
+              {pageNumbers.map((entry, idx) =>
+                entry === 'ellipsis' ? (
+                  <span key={`ellipsis-${idx}`} className="px-1.5 text-stone-400">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={entry}
+                    type="button"
+                    aria-current={entry === currentPage ? 'page' : undefined}
+                    onClick={() => goToPage(entry)}
+                    className={`min-w-7 rounded border px-2 py-1 tabular-nums transition-colors ${
+                      entry === currentPage
+                        ? 'border-stone-900 bg-stone-900 font-medium text-white'
+                        : 'border-stone-200 text-stone-700 hover:bg-stone-50'
+                    }`}
+                  >
+                    {entry}
+                  </button>
+                ),
+              )}
               <button
                 type="button"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+                disabled={currentPage >= totalPages}
+                onClick={() => goToPage(currentPage + 1)}
                 className="rounded border border-stone-200 px-2.5 py-1 text-stone-700 hover:bg-stone-50 disabled:opacity-40"
               >
                 Next
               </button>
-            </div>
+            </nav>
+
+            {totalPages > 1 && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number.parseInt(pageJumpInput, 10);
+                  if (Number.isFinite(parsed) && parsed >= 1) {
+                    goToPage(parsed);
+                    setPageJumpInput('');
+                  }
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <label htmlFor="page-jump" className="text-stone-400">
+                  Go to
+                </label>
+                <input
+                  id="page-jump"
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageJumpInput}
+                  onChange={(e) => setPageJumpInput(e.target.value)}
+                  placeholder={String(currentPage)}
+                  className="w-14 rounded border border-stone-200 px-2 py-1 text-xs tabular-nums text-stone-800 focus:border-stone-500 focus:outline-none"
+                />
+              </form>
+            )}
           </div>
         )}
       </div>

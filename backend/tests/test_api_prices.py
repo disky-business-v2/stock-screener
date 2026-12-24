@@ -170,8 +170,8 @@ def test_search_listings_and_corporate_actions(seeded_client: TestClient) -> Non
     assert search.status_code == 200
     items = search.json()["items"]
     assert [(i["exchange"], i["symbol"], i["sector"]) for i in items] == [
-        ("BSE", "RELIANCE", "Energy"),
         ("NSE", "RELIANCE", "Energy"),
+        ("BSE", "RELIANCE", "Energy"),
     ]
 
     actions = seeded_client.get("/api/v1/listings/NSE/RELIANCE/corporate-actions")

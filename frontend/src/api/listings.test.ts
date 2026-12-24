@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchCorporateActions, fetchListingPrices, searchListings } from './listings.ts';
+import {
+  fetchCorporateActions,
+  fetchListingPrices,
+  fetchListingTechnicals,
+  searchListings,
+} from './listings.ts';
 
 describe('listings API client', () => {
   it('searches listings with trimmed query and limit', async () => {
@@ -46,6 +51,21 @@ describe('listings API client', () => {
     await fetchCorporateActions('NSE', 'infy');
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/listings/NSE/INFY/corporate-actions',
+      expect.any(Object),
+    );
+  });
+
+  it('fetches technical analysis with period, interval, and price basis', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ bars: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchListingTechnicals('NSE', 'infy', {
+      period: '3Y',
+      interval: 'weekly',
+      priceBasis: 'close',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/listings/NSE/INFY/technicals?period=3Y&interval=weekly&price_basis=close',
       expect.any(Object),
     );
   });

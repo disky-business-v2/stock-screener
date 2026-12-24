@@ -35,7 +35,7 @@ const METRIC_META: Record<string, { label: string; format: MetricFormat }> = {
   debt_to_equity: { label: 'D/E', format: 'ratio' },
 };
 
-/** Watchlists manager: create, rename, delete watchlists and track stocks with price & metric snapshots. */
+/** Screeners manager: create, rename, delete user screeners and view/manage stocks inside each tab. */
 export function WatchlistsView() {
   const [watchlists, setWatchlists] = useState<WatchlistSummary[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function WatchlistsView() {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setListError('Failed to load watchlists.');
+        setListError('Failed to load screeners.');
         setWatchlists([]);
       });
     return () => controller.abort();
@@ -85,7 +85,7 @@ export function WatchlistsView() {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        const message = err instanceof ApiError ? err.message : 'Failed to load watchlist items.';
+        const message = err instanceof ApiError ? err.message : 'Failed to load screener stocks.';
         setDetailState({ id: selectedId, version, detail: null, error: message });
       });
 
@@ -107,7 +107,7 @@ export function WatchlistsView() {
     event.preventDefault();
     const cleaned = newName.trim();
     if (!cleaned) {
-      setActionError('Enter a watchlist name.');
+      setActionError('Enter a screener name.');
       return;
     }
     setActionError(null);
@@ -116,7 +116,7 @@ export function WatchlistsView() {
       setNewName('');
       await refreshListAndSelect(created.id);
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Could not create watchlist.');
+      setActionError(err instanceof Error ? err.message : 'Could not create screener.');
     }
   }
 
@@ -182,7 +182,7 @@ export function WatchlistsView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 rounded-xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Your screeners" className="flex flex-wrap items-center gap-2">
           {watchlists === null && <span className="text-xs text-stone-500">Loading…</span>}
           {watchlists?.map((wl) => {
             const active = wl.id === selectedId;
@@ -190,7 +190,8 @@ export function WatchlistsView() {
               <button
                 key={wl.id}
                 type="button"
-                aria-pressed={active}
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
                   setSelectedId(wl.id);
                   setRenaming(false);
@@ -212,17 +213,17 @@ export function WatchlistsView() {
         <form onSubmit={(e) => void handleCreate(e)} className="flex items-center gap-2">
           <input
             type="text"
-            aria-label="New watchlist name"
+            aria-label="New screener name"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="New watchlist name…"
+            placeholder="New screener name…"
             className="w-44 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-900 placeholder:text-stone-400 focus:border-stone-500 focus:outline-none"
           />
           <button
             type="submit"
             className="rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-stone-800"
           >
-            Create
+            + Create
           </button>
         </form>
       </div>
@@ -240,9 +241,13 @@ export function WatchlistsView() {
 
       {watchlists && watchlists.length === 0 && (
         <section className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center">
-          <h2 className="text-base font-medium text-stone-900">No Watchlists Yet</h2>
+          <h2 className="text-base font-medium text-stone-900">No Screeners Yet</h2>
           <p className="mt-1 text-sm text-stone-500">
-            Create your first watchlist above to track NSE and BSE stocks.
+            Create your first screener above, or add stocks from the{' '}
+            <Link to="/stocks" className="font-medium text-stone-900 underline underline-offset-2">
+              All Stocks
+            </Link>{' '}
+            tab.
           </p>
         </section>
       )}
@@ -254,7 +259,7 @@ export function WatchlistsView() {
               {!renaming ? (
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-lg font-semibold text-stone-900">
-                    {detail?.name ?? 'Watchlist'}
+                    {detail?.name ?? 'Screener'}
                   </h2>
                   <button
                     type="button"
@@ -299,7 +304,7 @@ export function WatchlistsView() {
                 <form onSubmit={(e) => void handleRename(e)} className="flex items-center gap-2">
                   <input
                     type="text"
-                    aria-label="Rename watchlist"
+                    aria-label="Rename screener"
                     value={renameDraft}
                     onChange={(e) => setRenameDraft(e.target.value)}
                     className="rounded-md border border-stone-300 px-2.5 py-1 text-sm text-stone-900"
@@ -325,7 +330,7 @@ export function WatchlistsView() {
           </div>
 
           {detailLoading && !detail && (
-            <p className="px-5 py-12 text-center text-sm text-stone-500">Loading watchlist…</p>
+            <p className="px-5 py-12 text-center text-sm text-stone-500">Loading screener…</p>
           )}
           {detailError && (
             <p role="alert" className="px-5 py-10 text-center text-sm text-rose-600">
@@ -334,7 +339,7 @@ export function WatchlistsView() {
           )}
           {detail && detail.items.length === 0 && (
             <p className="px-5 py-12 text-center text-sm text-stone-500">
-              This watchlist is empty. Search for a stock above to add it.
+              This screener is empty. Search for a stock above or add stocks from All Stocks.
             </p>
           )}
 

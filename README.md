@@ -67,6 +67,7 @@ Once listings are ingested, query them via the FastAPI server (or `/docs`):
 
 - `GET /api/v1/listings/search?q=rel` — search active listings by symbol prefix or company name
 - `GET /api/v1/listings/{exchange}/{symbol}/prices?period=1Y&interval=daily` — daily, `weekly` (`W-FRI`) or `monthly` (`ME`) OHLCV bars with `coverage` and `range` (`truncated` flag) metadata; supports `MAX`, `10Y`, `5Y`, `3Y`, `1Y`, `6M`, `3M`, `1M`, `1W` or `start`/`end` (`period=custom`)
+- `GET /api/v1/listings/{exchange}/{symbol}/technicals?period=1Y&interval=daily&price_basis=adj_close` — long-term technical indicators (SMA/EMA 20/50/100/200, Bollinger Bands, Supertrend, Daily & Weekly RSI, MACD, ADX, ATR, OBV, CMF, 52W/ATH drawdown, trailing returns & volatility) with warm-up history computed before slicing to the requested window
 - `GET /api/v1/listings/{exchange}/{symbol}/corporate-actions` — stored splits and dividends
 - `GET /api/v1/companies/{company_id}` — company profile, listings with latest close and latest key metrics
 - `GET /api/v1/companies/{company_id}/statements` — raw annual/quarterly statements (`income`, `balance_sheet`, `cash_flow`)

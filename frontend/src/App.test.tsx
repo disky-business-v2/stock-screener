@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 
@@ -6,6 +7,7 @@ function stubAppFetch(healthResponse: Promise<Response>) {
   return vi.fn((url: string) => {
     if (url === '/api/v1/health') return healthResponse;
     if (url === '/api/v1/screener/metrics') return Promise.resolve(Response.json({ items: [] }));
+    if (url === '/api/v1/screener/sectors') return Promise.resolve(Response.json({ items: [] }));
     if (url === '/api/v1/screener/query') {
       return Promise.resolve(
         Response.json({ total: 0, limit: 25, offset: 0, columns: [], rows: [] }),
@@ -20,10 +22,25 @@ describe('App', () => {
     vi.stubGlobal('fetch', stubAppFetch(new Promise(() => {})));
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Stock Screener' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Screener' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Chart' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Watchlists' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All Stocks' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Screeners' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Technical Analyser' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Chart' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Watchlists' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Connecting…');
+  });
+
+  it('navigates to the Technical Analyser tab', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/');
+    vi.stubGlobal('fetch', stubAppFetch(new Promise(() => {})));
+    render(<App />);
+
+    await user.click(screen.getByRole('link', { name: 'Technical Analyser' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Technical Analyser' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Search for an NSE or BSE stock above/i)).toBeInTheDocument();
   });
 
   it('shows Connected with version details when the backend is healthy', async () => {

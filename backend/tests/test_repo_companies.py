@@ -53,6 +53,16 @@ def test_exact_symbol_match_comes_first(session: Session, listing: Listing) -> N
     assert [item.symbol for item in listings.search("abb")] == ["ABB", "ABBOTINDIA"]
 
 
+def test_search_prefers_nse_over_bse_for_same_symbol(
+    session: Session, company: Company, listing: Listing
+) -> None:
+    listings = ListingRepository(session)
+    bse = listings.add(company, Exchange.BSE, "RELIANCE")
+    session.flush()
+
+    assert listings.search("reliance") == [listing, bse]
+
+
 def test_list_active_excludes_inactive(session: Session, listing: Listing) -> None:
     repo = ListingRepository(session)
     assert repo.list_active() == [listing]

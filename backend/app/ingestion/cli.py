@@ -15,7 +15,14 @@ from app.db import create_db_engine, create_session_factory
 from app.domain.market_data import ListingRef
 from app.ingestion.clock import india_today
 from app.ingestion.listings import add_listings, read_listing_file
+from app.ingestion.nse_universe import (
+    NSE_EQUITY_LIST_URL,
+    fetch_nse_equity_csv,
+    parse_nse_equity_csv,
+    sync_nse_universe,
+)
 from app.ingestion.prices import PriceIngestionConfig, PriceIngestor
+from app.ingestion.snapshots import TOP_NSE_SYMBOLS, get_all_nse_symbols, ingest_snapshots
 from app.ingestion.statements import StatementIngestionConfig, StatementIngestor
 from app.models import IngestionRun, Listing, PriceCoverage, RunStatus
 from app.providers import MarketDataProvider, create_provider
@@ -54,6 +61,55 @@ def build_parser() -> argparse.ArgumentParser:
         "listings", nargs="*", metavar="LISTING", help="default: all active companies"
     )
 
+    sync_nse = commands.add_parser(
+        "sync-nse",
+        help="bulk-load all NSE-registered equity companies from NSE's EQUITY_L.csv",
+    )
+    sync_nse.add_argument(
+        "--file",
+        type=Path,
+        help="local EQUITY_L.csv file (default: download from nsearchives.nseindia.com)",
+    )
+    sync_nse.add_argument(
+        "--url",
+        default=NSE_EQUITY_LIST_URL,
+        help="override CSV download URL",
+    )
+    sync_nse.add_argument(
+        "--all-series",
+        action="store_true",
+        help="include non-EQ series as well (default: EQ only)",
+    )
+
+    snapshots = commands.add_parser(
+        "snapshots",
+        help="quickly fetch Price and all 24 screener KPIs in parallel",
+    )
+    snapshots.add_argument(
+        "symbols", nargs="*", metavar="SYMBOL", help="NSE symbols (default: --top large-caps)"
+    )
+    snapshots.add_argument(
+        "--top",
+        action="store_true",
+        help="fetch top liquid NSE large-caps so page 1 is populated immediately",
+    )
+    snapshots.add_argument(
+        "--all",
+        action="store_true",
+        help="fetch all active NSE companies in the database",
+    )
+    snapshots.add_argument(
+        "--force",
+        action="store_true",
+        help="refresh even symbols already up-to-date for the current trading day",
+    )
+    snapshots.add_argument(
+        "--workers",
+        type=int,
+        default=6,
+        help="parallel worker threads (default: 6)",
+    )
+
     commands.add_parser("status", help="show price coverage and recent runs")
     return parser
 
@@ -75,6 +131,10 @@ def main(
         session_factory = create_session_factory(engine)
         if args.command == "status":
             return _status(session_factory, out)
+        if args.command == "sync-nse":
+            return _sync_nse(session_factory, args, out)
+        if args.command == "snapshots":
+            return _snapshots(session_factory, args, out)
         if args.command == "recompute":
             return _statements(session_factory, None, settings, args, out, fetch=False)
         provider = provider or create_provider(settings)
@@ -208,6 +268,60 @@ def _statements(
         file=out,
     )
     return 0 if summary.status == RunStatus.SUCCEEDED else 1
+
+
+def _sync_nse(
+    session_factory: sessionmaker[Session],
+    args: argparse.Namespace,
+    out: TextIO,
+) -> int:
+    if args.file is not None:
+        csv_text = args.file.read_text(encoding="utf-8-sig")
+    else:
+        csv_text = fetch_nse_equity_csv(args.url)
+    rows = parse_nse_equity_csv(csv_text, include_all_series=args.all_series)
+    if not rows:
+        raise ValueError("no equity rows found in NSE CSV")
+    summary = sync_nse_universe(session_factory, rows)
+    print(
+        f"NSE universe synced: {summary.total_rows} parsed, "
+        f"{summary.added} added, {summary.existing} already present, "
+        f"{summary.isins_updated} ISINs backfilled",
+        file=out,
+    )
+    return 0
+
+
+def _snapshots(
+    session_factory: sessionmaker[Session],
+    args: argparse.Namespace,
+    out: TextIO,
+) -> int:
+    if args.all:
+        with session_factory() as session:
+            symbols = get_all_nse_symbols(session)
+    else:
+        symbols = [s.split(":", 1)[-1].upper() for s in args.symbols]
+        if not symbols:
+            symbols = list(TOP_NSE_SYMBOLS)
+
+    def on_progress(done: int, total: int, ok: int, err: int) -> None:
+        if total > 50:
+            print(f"  [{done}/{total}] {ok} succeeded, {err} failed", file=out, flush=True)
+
+    summary = ingest_snapshots(
+        session_factory,
+        symbols,
+        max_workers=max(1, args.workers),
+        only_stale=not args.force,
+        progress_callback=on_progress,
+    )
+    print(
+        f"Snapshots updated: {summary.succeeded}/{summary.total} succeeded, "
+        f"{summary.failed} failed ({summary.skipped_fresh} fresh skipped)",
+        file=out,
+    )
+    return 0 if summary.succeeded > 0 or summary.total == 0 else 1
 
 
 def _status(session_factory: sessionmaker[Session], out: TextIO) -> int:

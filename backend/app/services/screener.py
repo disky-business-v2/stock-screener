@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.ingestion.clock import latest_trading_day
 from app.models import Company, DailyPriceBar, Exchange, Listing, Metric, PeriodType
 from app.repositories.companies import _like_escape
 from app.schemas import (
@@ -226,6 +227,24 @@ SCREENER_METRIC_CATALOG: tuple[ScreenerMetricCatalogItem, ...] = (
 
 _PRIORITY_ORDER = (PeriodType.TTM, PeriodType.ANNUAL, PeriodType.QUARTERLY)
 
+_SECTOR_ALIASES: dict[str, tuple[str, ...]] = {
+    "it": ("technology", "information technology", "software"),
+    "tech": ("technology", "software"),
+    "bank": ("bank", "financial services"),
+    "banks": ("bank", "financial services"),
+    "banking": ("bank", "financial services"),
+    "finance": ("financial services", "financial"),
+    "pharma": ("drug", "pharma", "healthcare"),
+    "auto": ("auto", "vehicle", "consumer cyclical"),
+    "fmcg": ("consumer defensive", "packaged foods", "household"),
+    "oil": ("energy", "oil", "gas"),
+    "power": ("utilities", "power"),
+    "telecom": ("communication services", "telecom"),
+    "realty": ("real estate",),
+    "metal": ("basic materials", "steel", "metal", "mining"),
+    "metals": ("basic materials", "steel", "metal", "mining"),
+}
+
 
 def _latest_metric_subquery(metric_name: str, period_type: PeriodType):
     return (
@@ -258,6 +277,15 @@ class ScreenerService:
     def list_metrics(self) -> ScreenerMetricCatalogResponse:
         return ScreenerMetricCatalogResponse(items=list(SCREENER_METRIC_CATALOG))
 
+    def list_sectors(self) -> list[str]:
+        stmt = (
+            select(Company.sector)
+            .where(Company.sector.is_not(None), Company.sector != "")
+            .distinct()
+            .order_by(Company.sector.asc())
+        )
+        return [s for s in self.session.scalars(stmt) if s]
+
     def query(self, request: ScreenerQueryRequest) -> ScreenerQueryResponse:
         columns = list(dict.fromkeys(request.columns or DEFAULT_SCREENER_COLUMNS))
 
@@ -272,7 +300,14 @@ class ScreenerService:
         base = base.join(listing_join, and_(*listing_conditions))
 
         if request.sector is not None and request.sector.strip():
-            base = base.where(func.lower(Company.sector) == request.sector.strip().lower())
+            term = request.sector.strip().lower()
+            patterns = [term, *_SECTOR_ALIASES.get(term, ())]
+            sector_clauses = []
+            for pat in dict.fromkeys(patterns):
+                escaped_pat = _like_escape(pat)
+                sector_clauses.append(Company.sector.ilike(f"%{escaped_pat}%", escape="\\"))
+                sector_clauses.append(Company.industry.ilike(f"%{escaped_pat}%", escape="\\"))
+            base = base.where(or_(*sector_clauses))
 
         if request.query is not None and request.query.strip():
             escaped = _like_escape(request.query.strip())
@@ -302,7 +337,12 @@ class ScreenerService:
 
         if total == 0:
             return ScreenerQueryResponse(
-                total=0, limit=request.limit, offset=request.offset, columns=columns, rows=[]
+                total=0,
+                limit=request.limit,
+                offset=request.offset,
+                columns=columns,
+                rows=[],
+                latest_trading_day=latest_trading_day(),
             )
 
         page_stmt = select(Company).join(matched_ids_subq, matched_ids_subq.c.id == Company.id)
@@ -372,6 +412,7 @@ class ScreenerService:
             offset=request.offset,
             columns=columns,
             rows=rows,
+            latest_trading_day=latest_trading_day(),
         )
 
     def _primary_listings(

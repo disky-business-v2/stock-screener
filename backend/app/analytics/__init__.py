@@ -41,6 +41,15 @@ from app.analytics.statements import (
     extract_period_snapshots,
     normalize_label,
 )
+from app.analytics.technicals import (
+    MovingAverageStatus,
+    PriceBasis,
+    TechnicalAnalysisResult,
+    TechnicalBar,
+    TechnicalSummary,
+    adjust_bars_for_basis,
+    compute_technical_analysis,
+)
 
 __all__ = [
     "CanonicalFacts",
@@ -51,6 +60,7 @@ __all__ = [
     "INSUFFICIENT_QUARTERS",
     "LineItemLike",
     "MISSING_INPUT",
+    "MovingAverageStatus",
     "NEGATIVE_CAPITAL_EMPLOYED",
     "NEGATIVE_EQUITY",
     "NON_POSITIVE_BASE",
@@ -58,13 +68,19 @@ __all__ = [
     "NON_POSITIVE_EBITDA",
     "PriceBar",
     "PriceBarLike",
+    "PriceBasis",
     "PriceInterval",
     "TTMSnapshot",
+    "TechnicalAnalysisResult",
+    "TechnicalBar",
+    "TechnicalSummary",
     "ZERO_DENOMINATOR",
+    "adjust_bars_for_basis",
     "build_ttm_snapshots",
     "compute_all_fundamental_metrics",
     "compute_annual_metrics",
     "compute_quarterly_metrics",
+    "compute_technical_analysis",
     "compute_ttm_metrics",
     "compute_valuation_metrics",
     "extract_period_snapshots",

@@ -11,12 +11,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.base import utcnow
 from app.domain.market_data import DailyBar, ListingRef
-from app.models import CorporateAction, IngestionRun, Listing, PriceCoverage, RunStatus
+from app.models import (
+    CorporateAction,
+    DailyPriceBar,
+    IngestionRun,
+    Listing,
+    PriceCoverage,
+    RunStatus,
+)
 from app.providers import MarketDataProvider, ProviderError, ProviderUnavailableError
 from app.repositories import PriceRepository
 
@@ -164,6 +171,14 @@ class PriceIngestor:
                 else:
                     written = prices.upsert_daily_bars(
                         listing_id, bars, provider=self.provider.name, fetched_at=fetched_at
+                    )
+                    # Remove any stale close-only snapshot placeholders (e.g. non-trading days)
+                    # now that full provider OHLCV history covers this listing.
+                    session.execute(
+                        delete(DailyPriceBar).where(
+                            DailyPriceBar.listing_id == listing_id,
+                            DailyPriceBar.provider == "yfinance_snapshot",
+                        )
                     )
                     prices.refresh_coverage(listing_id, fetched_at=fetched_at)
                     session.commit()

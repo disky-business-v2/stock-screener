@@ -10,8 +10,19 @@ import { WatchlistsView } from './components/WatchlistsView.tsx';
 function AppShell() {
   const status = useBackendStatus();
   const location = useLocation();
-  const isChartActive =
-    location.pathname.startsWith('/chart') || location.pathname.startsWith('/stocks/');
+  const isTechnicalsActive =
+    location.pathname.startsWith('/chart') ||
+    location.pathname.startsWith('/technicals') ||
+    /^\/stocks\/[^/]+\/[^/]+/.test(location.pathname);
+  const isScreenersActive =
+    location.pathname.startsWith('/screeners') || location.pathname.startsWith('/watchlists');
+  const isStocksActive =
+    !isTechnicalsActive &&
+    !isScreenersActive &&
+    (location.pathname === '/' ||
+      location.pathname.startsWith('/stocks') ||
+      location.pathname.startsWith('/screener') ||
+      location.pathname.startsWith('/companies/'));
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -23,40 +34,40 @@ function AppShell() {
             </h1>
             <nav aria-label="Primary" className="flex items-center gap-1">
               <NavLink
-                to="/screener"
-                className={({ isActive }) =>
-                  `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    isActive || location.pathname === '/'
-                      ? 'bg-stone-900 text-white'
-                      : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
-                  }`
-                }
-              >
-                Screener
-              </NavLink>
-              <NavLink
-                to="/chart"
+                to="/stocks"
                 className={() =>
                   `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    isChartActive
+                    isStocksActive
                       ? 'bg-stone-900 text-white'
                       : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
                   }`
                 }
               >
-                Chart
+                All Stocks
               </NavLink>
               <NavLink
-                to="/watchlists"
-                className={({ isActive }) =>
+                to="/screeners"
+                className={() =>
                   `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    isActive
+                    isScreenersActive
                       ? 'bg-stone-900 text-white'
                       : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
                   }`
                 }
               >
-                Watchlists
+                Screeners
+              </NavLink>
+              <NavLink
+                to="/technicals"
+                className={() =>
+                  `rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    isTechnicalsActive
+                      ? 'bg-stone-900 text-white'
+                      : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+                  }`
+                }
+              >
+                Technical Analyser
               </NavLink>
             </nav>
           </div>
@@ -67,12 +78,15 @@ function AppShell() {
         <ErrorBoundary>
           <Routes>
             <Route path="/" element={<ScreenerView />} />
-            <Route path="/screener" element={<ScreenerView />} />
+            <Route path="/stocks" element={<ScreenerView />} />
+            <Route path="/screeners" element={<WatchlistsView />} />
+            <Route path="/technicals" element={<StockChartView />} />
             <Route path="/chart" element={<StockChartView />} />
             <Route path="/stocks/:exchange/:symbol" element={<StockChartView />} />
             <Route path="/companies/:companyId" element={<CompanyView />} />
-            <Route path="/watchlists" element={<WatchlistsView />} />
-            <Route path="*" element={<Navigate to="/screener" replace />} />
+            <Route path="/screener" element={<Navigate to="/stocks" replace />} />
+            <Route path="/watchlists" element={<Navigate to="/screeners" replace />} />
+            <Route path="*" element={<Navigate to="/stocks" replace />} />
           </Routes>
         </ErrorBoundary>
       </main>

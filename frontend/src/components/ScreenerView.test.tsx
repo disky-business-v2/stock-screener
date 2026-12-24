@@ -105,6 +105,9 @@ describe('ScreenerView', () => {
       if (url === '/api/v1/screener/metrics') {
         return Promise.resolve(Response.json(CATALOG));
       }
+      if (url === '/api/v1/screener/sectors') {
+        return Promise.resolve(Response.json({ items: ['Energy', 'Technology'] }));
+      }
       return Promise.resolve(Response.json(QUERY_RESPONSE));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -139,6 +142,9 @@ describe('ScreenerView', () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn((url: string) => {
       if (url === '/api/v1/screener/metrics') return Promise.resolve(Response.json(CATALOG));
+      if (url === '/api/v1/screener/sectors') {
+        return Promise.resolve(Response.json({ items: ['Energy', 'Technology'] }));
+      }
       if (url === '/api/v1/screener/query') return Promise.resolve(Response.json(QUERY_RESPONSE));
       if (url === '/api/v1/watchlists') {
         return Promise.resolve(
@@ -165,10 +171,41 @@ describe('ScreenerView', () => {
       </MemoryRouter>,
     );
 
-    const buttons = await screen.findAllByRole('button', { name: '+ Watch' });
+    const buttons = await screen.findAllByRole('button', { name: '+ Screener' });
     await user.click(buttons[0]!);
     await user.click(await screen.findByRole('button', { name: 'Core' }));
 
     expect(await screen.findByText('Added RELIANCE to Core')).toBeInTheDocument();
+  });
+
+  it('refreshes stale NSE rows whose latest_price_date is older than latest_trading_day', async () => {
+    const staleResponse = {
+      ...QUERY_RESPONSE,
+      latest_trading_day: '2026-12-24',
+    };
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/v1/screener/metrics') return Promise.resolve(Response.json(CATALOG));
+      if (url === '/api/v1/screener/sectors') {
+        return Promise.resolve(Response.json({ items: ['Energy', 'Technology'] }));
+      }
+      if (url === '/api/v1/screener/enrich') {
+        return Promise.resolve(
+          Response.json({ total: 1, succeeded: 0, failed: 0, skipped_fresh: 1 }),
+        );
+      }
+      return Promise.resolve(Response.json(staleResponse));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter>
+        <ScreenerView />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const enrichCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/screener/enrich');
+      expect(enrichCall).toBeDefined();
+    });
   });
 });

@@ -91,3 +91,4 @@ class ScreenerQueryResponse(BaseModel):
     offset: int
     columns: list[str]
     rows: list[ScreenerRow]
+    latest_trading_day: dt.date | None = None

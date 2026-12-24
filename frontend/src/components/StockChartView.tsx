@@ -4,6 +4,7 @@ import { ApiError } from '../api/client.ts';
 import {
   fetchCorporateActions,
   fetchListingPrices,
+  fetchListingTechnicals,
   PRESET_PERIODS,
   PRICE_INTERVALS,
   type ChartPeriod,
@@ -12,6 +13,7 @@ import {
   type ListingCorporateActionsResponse,
   type ListingPricesResponse,
   type ListingSearchItem,
+  type ListingTechnicalsResponse,
   type PriceBarResponse,
   type PriceInterval,
 } from '../api/listings.ts';
@@ -22,12 +24,19 @@ import {
   formatSignedInr,
   formatSignedPercent,
 } from '../utils/format.ts';
-import type { PriceField } from './PriceChart.tsx';
+import type { PriceField, PriceOverlayConfig } from './PriceChart.tsx';
 import { StockSearch } from './StockSearch.tsx';
 
 const LazyPriceChart = lazy(() =>
   import('./PriceChart.tsx').then((mod) => ({ default: mod.PriceChart })),
 );
+const LazyTechnicalAnalysisPanel = lazy(() =>
+  import('./TechnicalAnalysisPanel.tsx').then((mod) => ({
+    default: mod.TechnicalAnalysisPanel,
+  })),
+);
+
+type StockViewTab = 'chart' | 'technicals';
 
 interface SelectedListing {
   exchange: Exchange;
@@ -38,6 +47,12 @@ interface FetchResult {
   key: string;
   prices: ListingPricesResponse | null;
   actions: ListingCorporateActionsResponse | null;
+  error: string | null;
+}
+
+interface TechnicalsFetchResult {
+  key: string;
+  data: ListingTechnicalsResponse | null;
   error: string | null;
 }
 
@@ -57,6 +72,10 @@ function parsePeriod(raw: string | null, hasCustomDates: boolean): ChartPeriod {
 function parseInterval(raw: string | null): PriceInterval {
   const lower = raw?.trim().toLowerCase();
   return lower === 'weekly' || lower === 'monthly' ? lower : 'daily';
+}
+
+function parseTab(raw: string | null): StockViewTab {
+  return raw?.trim().toLowerCase() === 'technicals' ? 'technicals' : 'chart';
 }
 
 function computeSeriesSummary(bars: PriceBarResponse[], field: PriceField) {
@@ -101,6 +120,7 @@ export function StockChartView() {
   const appliedEnd = searchParams.get('end')?.trim() ?? '';
   const period = parsePeriod(searchParams.get('period'), Boolean(appliedStart || appliedEnd));
   const interval = parseInterval(searchParams.get('interval'));
+  const activeTab = parseTab(searchParams.get('tab'));
 
   const [showCustomInputs, setShowCustomInputs] = useState(period === 'custom');
   const [draftStart, setDraftStart] = useState(appliedStart);
@@ -108,7 +128,14 @@ export function StockChartView() {
   const [customError, setCustomError] = useState<string | null>(null);
 
   const [priceField, setPriceField] = useState<PriceField>('adj_close');
+  const [overlays, setOverlays] = useState<PriceOverlayConfig>({
+    sma50: false,
+    sma200: false,
+    bollinger: false,
+    oscillator: 'none',
+  });
   const [fetchResult, setFetchResult] = useState<FetchResult | null>(null);
+  const [technicalsResult, setTechnicalsResult] = useState<TechnicalsFetchResult | null>(null);
 
   const canFetch = Boolean(listing && (period !== 'custom' || appliedStart || appliedEnd));
   const requestKey =
@@ -120,24 +147,22 @@ export function StockChartView() {
     if (!listing || !requestKey) return;
 
     const controller = new AbortController();
-    const pricePromise = fetchListingPrices(listing.exchange, listing.symbol, {
+    fetchListingPrices(listing.exchange, listing.symbol, {
       period,
       interval,
       start: period === 'custom' && appliedStart ? appliedStart : undefined,
       end: period === 'custom' && appliedEnd ? appliedEnd : undefined,
       signal: controller.signal,
-    });
-    const actionsPromise = fetchCorporateActions(
-      listing.exchange,
-      listing.symbol,
-      controller.signal,
-    ).catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      return null;
-    });
-
-    Promise.all([pricePromise, actionsPromise])
-      .then(([priceData, actionData]) => {
+    })
+      .then(async (priceData) => {
+        const actionData = await fetchCorporateActions(
+          listing.exchange,
+          listing.symbol,
+          controller.signal,
+        ).catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          return null;
+        });
         setFetchResult({
           key: requestKey,
           prices: priceData,
@@ -169,17 +194,72 @@ export function StockChartView() {
   const actions = requestKey && fetchResult?.key === requestKey ? fetchResult.actions : null;
   const error = requestKey && fetchResult?.key === requestKey ? fetchResult.error : null;
 
+  const bars = prices?.bars ?? [];
+  const hasAdjClose = bars.some((b) => b.adj_close !== null);
+  const activeField: PriceField =
+    priceField === 'adj_close' && prices !== null && !hasAdjClose ? 'close' : priceField;
+  const needsTechnicals =
+    activeTab === 'technicals' ||
+    overlays.sma50 ||
+    overlays.sma200 ||
+    overlays.bollinger ||
+    overlays.oscillator !== 'none';
+  const techRequestKey =
+    listing && canFetch && needsTechnicals
+      ? `${listing.exchange}:${listing.symbol}:${period}:${interval}:${activeField}:${appliedStart}:${appliedEnd}`
+      : null;
+
+  useEffect(() => {
+    if (!listing || !techRequestKey) return;
+
+    const controller = new AbortController();
+    fetchListingTechnicals(listing.exchange, listing.symbol, {
+      period,
+      interval,
+      priceBasis: activeField,
+      start: period === 'custom' && appliedStart ? appliedStart : undefined,
+      end: period === 'custom' && appliedEnd ? appliedEnd : undefined,
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setTechnicalsResult({ key: techRequestKey, data, error: null });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        let message = 'Failed to load technical indicators.';
+        if (err instanceof ApiError && err.status === 404) {
+          message = `Listing ${listing.exchange}:${listing.symbol} was not found.`;
+        } else if (err instanceof ApiError && err.status === 422) {
+          message = 'Invalid date range or technical analysis parameters.';
+        }
+        setTechnicalsResult({ key: techRequestKey, data: null, error: message });
+      });
+
+    return () => controller.abort();
+  }, [listing, period, interval, activeField, appliedStart, appliedEnd, techRequestKey]);
+
+  const techLoading = Boolean(techRequestKey && technicalsResult?.key !== techRequestKey);
+  const technicals =
+    techRequestKey && technicalsResult?.key === techRequestKey ? technicalsResult.data : null;
+  const techError =
+    techRequestKey && technicalsResult?.key === techRequestKey ? technicalsResult.error : null;
+
   function buildQueryString(next: {
     period?: ChartPeriod;
     interval?: PriceInterval;
     start?: string;
     end?: string;
+    tab?: StockViewTab;
   }) {
     const nextParams = new URLSearchParams();
     const nextPeriod = next.period ?? period;
     const nextInterval = next.interval ?? interval;
+    const nextTab = next.tab ?? activeTab;
     nextParams.set('period', nextPeriod);
     nextParams.set('interval', nextInterval);
+    if (nextTab === 'technicals') {
+      nextParams.set('tab', 'technicals');
+    }
     if (nextPeriod === 'custom') {
       const s = next.start ?? appliedStart;
       const e = next.end ?? appliedEnd;
@@ -189,7 +269,15 @@ export function StockChartView() {
     return nextParams;
   }
 
+  function handleSelectTab(nextTab: StockViewTab) {
+    setSearchParams(buildQueryString({ tab: nextTab }), { replace: true });
+  }
+
   function handleSelectListing(item: ListingSearchItem) {
+    setShowCustomInputs(false);
+    setDraftStart('');
+    setDraftEnd('');
+    setCustomError(null);
     const qs = buildQueryString({});
     void navigate(`/stocks/${item.exchange}/${encodeURIComponent(item.symbol)}?${qs.toString()}`);
   }
@@ -231,11 +319,36 @@ export function StockChartView() {
     });
   }
 
-  const bars = prices?.bars ?? [];
-  const hasAdjClose = bars.some((b) => b.adj_close !== null);
-  const activeField: PriceField = priceField === 'adj_close' && !hasAdjClose ? 'close' : priceField;
   const summary = computeSeriesSummary(bars, activeField);
   const positive = summary.delta === null || summary.delta >= 0;
+
+  const unavailableOverlays = useMemo(() => {
+    if (!technicals || techLoading || techError) return [];
+    const missing: string[] = [];
+    const techBars = technicals.bars;
+    if (overlays.sma50 && !techBars.some((b) => b.sma_50 !== null)) {
+      missing.push('50 MA (needs 50+ bars)');
+    }
+    if (overlays.sma200 && !techBars.some((b) => b.sma_200 !== null)) {
+      missing.push('200 MA (needs 200+ bars)');
+    }
+    if (
+      overlays.bollinger &&
+      !techBars.some((b) => b.bb_upper !== null && b.bb_lower !== null)
+    ) {
+      missing.push('Bollinger (needs 20+ bars)');
+    }
+    if (overlays.oscillator === 'rsi' && !techBars.some((b) => b.rsi_14 !== null)) {
+      missing.push('RSI (needs 15+ bars)');
+    }
+    if (
+      overlays.oscillator === 'macd' &&
+      !techBars.some((b) => b.macd !== null || b.macd_signal !== null || b.macd_hist !== null)
+    ) {
+      missing.push('MACD (needs 26+ bars)');
+    }
+    return missing;
+  }, [overlays, techError, techLoading, technicals]);
 
   return (
     <div className="space-y-6">
@@ -252,9 +365,10 @@ export function StockChartView() {
 
       {!listing && (
         <section className="rounded-xl border border-stone-200 bg-white px-6 py-12 text-center">
-          <h2 className="text-base font-medium text-stone-900">Price History</h2>
+          <h2 className="text-base font-medium text-stone-900">Technical Analyser</h2>
           <p className="mt-1.5 text-sm text-stone-500">
-            Search for an NSE or BSE stock above to view its price chart and corporate actions.
+            Search for an NSE or BSE stock above to view its price chart, technical indicators, and
+            corporate actions.
           </p>
         </section>
       )}
@@ -335,6 +449,33 @@ export function StockChartView() {
             </div>
           </div>
 
+          <div className="mt-4 flex gap-2 border-b border-stone-100 pb-4">
+            <button
+              type="button"
+              aria-pressed={activeTab === 'chart'}
+              onClick={() => handleSelectTab('chart')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'chart'
+                  ? 'bg-stone-900 text-white'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+              }`}
+            >
+              Price Chart
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeTab === 'technicals'}
+              onClick={() => handleSelectTab('technicals')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === 'technicals'
+                  ? 'bg-stone-900 text-white'
+                  : 'bg-stone-100 text-stone-600 hover:bg-stone-200 hover:text-stone-900'
+              }`}
+            >
+              Technicals
+            </button>
+          </div>
+
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div role="group" aria-label="Chart period" className="flex flex-wrap gap-1">
               {PRESET_PERIODS.map((preset) => {
@@ -374,8 +515,20 @@ export function StockChartView() {
               <p className="text-xs text-amber-700">
                 History starts {formatDate(prices.range.effective_start)} (shorter than requested{' '}
                 {prices.range.period}).
+                {listing.exchange === 'BSE' &&
+                  ' Yahoo Finance BSE history can be limited — try the NSE listing for full history.'}
               </p>
             )}
+            {!prices?.range.truncated &&
+              listing.exchange === 'BSE' &&
+              prices &&
+              prices.coverage.bar_count > 0 &&
+              prices.coverage.bar_count < 250 && (
+                <p className="text-xs text-amber-700">
+                  Only {prices.coverage.bar_count.toLocaleString('en-IN')} stored daily bars for BSE:
+                  {listing.symbol}; Yahoo Finance BSE history can be limited.
+                </p>
+              )}
           </div>
 
           {showCustomInputs && (
@@ -412,29 +565,150 @@ export function StockChartView() {
           )}
 
           <div className="mt-5">
-            {loading && (
-              <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
-                Loading price history…
-              </div>
-            )}
-            {!loading && error && (
-              <div
-                role="alert"
-                className="flex h-48 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 px-4 text-sm text-rose-700"
-              >
-                {error}
-              </div>
-            )}
-            {!loading && !error && prices && (
-              <Suspense
-                fallback={
+            {activeTab === 'chart' && (
+              <>
+                {loading && (
                   <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
-                    Loading chart…
+                    Loading price history…
                   </div>
-                }
-              >
-                <LazyPriceChart bars={bars} priceField={activeField} positive={positive} />
-              </Suspense>
+                )}
+                {!loading && error && (
+                  <div
+                    role="alert"
+                    className="flex h-48 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 px-4 text-sm text-rose-700"
+                  >
+                    {error}
+                  </div>
+                )}
+                {!loading && !error && prices && (
+                  <>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs text-stone-500">Overlays:</span>
+                        <button
+                          type="button"
+                          aria-pressed={overlays.sma50}
+                          onClick={() => setOverlays((prev) => ({ ...prev, sma50: !prev.sma50 }))}
+                          className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                            overlays.sma50
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          }`}
+                        >
+                          50 MA
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={overlays.sma200}
+                          onClick={() => setOverlays((prev) => ({ ...prev, sma200: !prev.sma200 }))}
+                          className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                            overlays.sma200
+                              ? 'bg-indigo-100 text-indigo-900'
+                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          }`}
+                        >
+                          200 MA
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={overlays.bollinger}
+                          onClick={() =>
+                            setOverlays((prev) => ({ ...prev, bollinger: !prev.bollinger }))
+                          }
+                          className={`rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                            overlays.bollinger
+                              ? 'bg-stone-900 text-white'
+                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          }`}
+                        >
+                          Bollinger
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-stone-500">Oscillator:</span>
+                        {(['none', 'rsi', 'macd'] as const).map((osc) => (
+                          <button
+                            key={osc}
+                            type="button"
+                            aria-pressed={overlays.oscillator === osc}
+                            onClick={() => setOverlays((prev) => ({ ...prev, oscillator: osc }))}
+                            className={`rounded-md px-2 py-0.5 text-xs font-medium uppercase transition-colors ${
+                              overlays.oscillator === osc
+                                ? 'bg-stone-900 text-white'
+                                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                            }`}
+                          >
+                            {osc === 'none' ? 'Off' : osc}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {needsTechnicals && techLoading && (
+                      <p role="status" className="mb-2 text-xs text-stone-500">
+                        Loading technical overlays…
+                      </p>
+                    )}
+                    {needsTechnicals && !techLoading && techError && (
+                      <p role="alert" className="mb-2 text-xs text-rose-700">
+                        {techError}
+                      </p>
+                    )}
+                    {unavailableOverlays.length > 0 && (
+                      <p role="status" className="mb-2 text-xs text-amber-700">
+                        Not enough price history to plot: {unavailableOverlays.join(', ')} (
+                        {prices.coverage.bar_count.toLocaleString('en-IN')} stored daily bars).
+                      </p>
+                    )}
+
+                    <Suspense
+                      fallback={
+                        <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
+                          Loading chart…
+                        </div>
+                      }
+                    >
+                      <LazyPriceChart
+                        bars={bars}
+                        priceField={activeField}
+                        positive={positive}
+                        technicalBars={technicals?.bars}
+                        overlays={overlays}
+                      />
+                    </Suspense>
+                  </>
+                )}
+              </>
+            )}
+
+            {activeTab === 'technicals' && (
+              <>
+                {(techLoading || loading) && !error && !techError && (
+                  <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
+                    Computing technical indicators…
+                  </div>
+                )}
+                {!loading && !techLoading && (techError || error) && (
+                  <div
+                    role="alert"
+                    className="flex h-48 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 px-4 text-sm text-rose-700"
+                  >
+                    {techError ?? error}
+                  </div>
+                )}
+                {!loading && !techLoading && !error && !techError && technicals && (
+                  <Suspense
+                    fallback={
+                      <div className="flex h-80 items-center justify-center rounded-lg border border-stone-100 bg-stone-50/50 text-sm text-stone-500">
+                        Loading technical analyser…
+                      </div>
+                    }
+                  >
+                    <LazyTechnicalAnalysisPanel data={technicals} />
+                  </Suspense>
+                )}
+              </>
             )}
           </div>
 

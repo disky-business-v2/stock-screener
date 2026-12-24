@@ -69,10 +69,18 @@ npm run dev
   pagination, watchlist quick-add), `CompanyView` (metrics history + ₹ Cr statement tables),
   `WatchlistsView` (CRUD + snapshots), `ErrorBoundary`, lazy-loaded `PriceChart`, and
   `.github/workflows/ci.yml`.
+- Technical Analyser module done: `app/analytics/technicals.py` (split/dividend-adjusted OHLC
+  normalization, SMA/EMA 20/50/100/200, Bollinger Bands, Supertrend (10,3), Daily & Weekly RSI(14),
+  MACD (12,26,9), ADX/DI+/DI-, ATR/ATR%, OBV, CMF(20), 52W/ATH drawdown, 3M/6M/1Y/3Y CAGR returns,
+  1Y annualized volatility), `PriceService.get_technicals` with full-history warm-up prior to
+  display slicing, `GET /api/v1/listings/{exchange}/{symbol}/technicals`, opt-in overlays &
+  oscillators on `PriceChart`, and dedicated `Technicals` tab (`TechnicalAnalysisPanel`) inside
+  `StockChartView` (`?tab=technicals`).
 - Yahoo BSE tickers use trading symbols (RELIANCE.BO), not scrip codes; BSE history can be short.
 - The dev database (`backend/data/screener.db`) holds NSE:RELIANCE, NSE:TCS and BSE:RELIANCE
   with prices, handy for trying the API.
 
 ## Next session: start here
-All 10 planned phases are complete. Potential future work (see `docs/architecture.md`):
-intraday data, candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.
+Core 10 phases + Technical Analyser module are complete. Potential future work (see `docs/architecture.md`):
+technical screener columns (after batch-ingesting prices across the listing universe), intraday data,
+candlestick charts (Lightweight Charts), an nsepython provider, PostgreSQL.
