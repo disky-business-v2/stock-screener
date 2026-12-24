@@ -9,6 +9,7 @@ from app import __version__
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
 from app.db import create_db_engine, create_session_factory
+from app.ingestion.bootstrap import start_background_seed
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -17,16 +18,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=settings.log_level.upper())
 
     engine = create_db_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if settings.app_env == "production":
+            start_background_seed(session_factory)
         yield
         engine.dispose()
 
     app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.session_factory = create_session_factory(engine)
+    app.state.session_factory = session_factory
 
     app.add_middleware(
         CORSMiddleware,
