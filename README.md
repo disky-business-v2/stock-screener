@@ -1,6 +1,9 @@
 # ScreenerTA — Indian Stock Screener & Technical Analyser
 
-A local-first equity research platform for **Indian stocks (NSE and BSE)** that combines fundamental stock screening, custom screeners/watchlists, financial statement analysis, and interactive multi-timeframe technical analysis in a single workspace.
+An equity research platform for **Indian stocks (NSE and BSE)** combining fundamental stock screening, custom watchlists, financial statement analysis, and multi-timeframe technical analysis in a single workspace.
+
+> **Live Demo:** **[stock-screener-dun-seven.vercel.app/stocks](https://stock-screener-dun-seven.vercel.app/stocks)**
+> *(Hosted on Vercel, backed by FastAPI on Render and Serverless PostgreSQL on Neon. Note: initial page loads may take ~30s if the free-tier Render instance is waking from sleep.)*
 
 ---
 
@@ -38,18 +41,20 @@ Analyze price action, trend regimes, and momentum across **Daily, Weekly, and Mo
 
 ## Tech Stack
 
-- **Backend:** Python 3.11+, FastAPI, SQLAlchemy, Alembic, Pandas, `yfinance`
-- **Database:** SQLite (local development) or PostgreSQL
+- **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2, Alembic, Pandas, `yfinance`
+- **Database:** PostgreSQL ([Neon](https://neon.com/) in production via `psycopg` v3) or SQLite (local development)
 - **Frontend:** Node.js 20.19+ (22+ recommended), React, TypeScript, Vite, Tailwind CSS, Recharts
+- **Deployment:** Vercel (frontend + `/api/*` rewrite proxy) · Render (FastAPI web service) · Neon (managed Postgres)
 
 No Docker is required.
 
 ## Repository Layout
 
 ```text
-backend/    FastAPI app (app/), Alembic migrations (migrations/), and tests (tests/)
-frontend/   React app (src/) with colocated component tests (*.test.tsx)
-docs/       Architecture notes, calculation methodology, and screenshots
+backend/      FastAPI app (app/), Alembic migrations (migrations/), and tests (tests/)
+frontend/     React app (src/), Vercel proxy config (vercel.json), and component tests
+docs/         Architecture notes, calculation methodology, and screenshots
+render.yaml   Render Blueprint for deploying the FastAPI backend
 ```
 
 ---
@@ -74,6 +79,8 @@ Once running, open `http://localhost:8000/api/v1/health` or the interactive API 
 Data ingestion is an explicit CLI step—the API never fetches from Yahoo Finance during requests. Run from `backend/`:
 
 ```bash
+.venv/Scripts/python -m app.ingestion sync-nse                   # bulk-load all NSE EQ listings
+.venv/Scripts/python -m app.ingestion snapshots --top            # fast parallel KPIs + prices for top large-caps
 .venv/Scripts/python -m app.ingestion add NSE:RELIANCE NSE:TCS   # or: add --file my-stocks.txt
 .venv/Scripts/python -m app.ingestion prices                     # first run: full history
 .venv/Scripts/python -m app.ingestion prices                     # later runs: incremental updates
@@ -177,6 +184,14 @@ Frontend overrides live in `frontend/.env.local` (see [frontend/.env.example](fr
 |---|---|---|
 | `VITE_API_BASE_URL` | `/api/v1` | Base URL for API calls |
 | `API_PROXY_TARGET` | `http://localhost:8000` | Backend target for the Vite dev proxy |
+
+---
+
+## Deployment (Neon + Render + Vercel)
+
+- **Database (Neon):** Create a Neon PostgreSQL project and copy its `DATABASE_URL`. `create_db_engine` automatically maps `postgresql://` and `postgres://` URLs to `postgresql+psycopg://` (`psycopg` v3).
+- **Backend (Render):** Use [render.yaml](render.yaml) (or configure Root Directory `backend`, Build Command `pip install .`, Start Command `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`). Set `DATABASE_URL`, `APP_ENV=production`, and `CORS_ORIGINS`. When `APP_ENV=production` and `listings` is empty, the server seeds the NSE universe and top large-cap snapshots in a background thread on startup.
+- **Frontend (Vercel):** Set Root Directory to `frontend` and point [frontend/vercel.json](frontend/vercel.json) `/api/:path*` rewrites to your Render backend URL.
 
 ---
 
