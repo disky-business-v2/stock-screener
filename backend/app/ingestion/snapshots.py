@@ -9,11 +9,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.analytics.fiscal_year import fiscal_year
 from app.db.base import utcnow
+from app.db.upsert import upsert
 from app.ingestion.clock import latest_trading_day
 from app.models import Company, DailyPriceBar, Exchange, Listing, Metric, PeriodType
 
@@ -486,8 +487,16 @@ def fetch_yahoo_snapshot(symbol: str, *, today: dt.date | None = None) -> Snapsh
         )
 
 
-def _upsert_metric(
-    session: Session,
+def _dialect_insert(session: Session):
+    dialect = session.get_bind().dialect.name
+    if dialect == "sqlite":
+        return sqlite.insert
+    if dialect == "postgresql":
+        return postgresql.insert
+    raise NotImplementedError(f"insert is not implemented for {dialect!r}")
+
+
+def _metric_row(
     *,
     company_id: int,
     metric_name: str,
@@ -496,29 +505,20 @@ def _upsert_metric(
     value: float | None,
     missing_reason: str | None,
     now: dt.datetime,
-) -> None:
+) -> dict[str, object] | None:
     if value is None and missing_reason is None:
-        return
-    stmt = sqlite_insert(Metric).values(
-        company_id=company_id,
-        metric=metric_name,
-        period_type=period_type,
-        period_end=period_end,
-        fiscal_year=fiscal_year(period_end),
-        fiscal_quarter=None,
-        value=value,
-        missing_reason=None if value is not None else missing_reason,
-        computed_at=now,
-    )
-    stmt = stmt.on_conflict_do_update(
-        index_elements=["company_id", "metric", "period_type", "period_end"],
-        set_={
-            "value": value,
-            "missing_reason": None if value is not None else missing_reason,
-            "computed_at": now,
-        },
-    )
-    session.execute(stmt)
+        return None
+    return {
+        "company_id": company_id,
+        "metric": metric_name,
+        "period_type": period_type,
+        "period_end": period_end,
+        "fiscal_year": fiscal_year(period_end),
+        "fiscal_quarter": None,
+        "value": value,
+        "missing_reason": None if value is not None else missing_reason,
+        "computed_at": now,
+    }
 
 
 def get_fresh_company_ids(session: Session, *, as_of: dt.date | None = None) -> set[int]:
@@ -584,26 +584,28 @@ def _persist_batch(
                 if snap.industry and not company.industry:
                     company.industry = snap.industry
 
+            bar_rows: list[dict[str, object]] = []
+            metric_rows: list[dict[str, object]] = []
+
             if snap.price is not None:
-                bar_stmt = sqlite_insert(DailyPriceBar).values(
-                    listing_id=listing_id,
-                    date=snap.price_date,
-                    open=None,
-                    high=None,
-                    low=None,
-                    close=snap.price,
-                    adj_close=snap.price,
-                    volume=None,
-                    provider="yfinance_snapshot",
-                    fetched_at=now,
+                bar_rows.append(
+                    {
+                        "listing_id": listing_id,
+                        "date": snap.price_date,
+                        "open": None,
+                        "high": None,
+                        "low": None,
+                        "close": snap.price,
+                        "adj_close": snap.price,
+                        "volume": None,
+                        "provider": "yfinance_snapshot",
+                        "fetched_at": now,
+                    }
                 )
-                bar_stmt = bar_stmt.on_conflict_do_nothing(index_elements=["listing_id", "date"])
-                session.execute(bar_stmt)
 
             for key in SNAPSHOT_TTM_METRICS:
                 val = snap.ttm_metrics.get(key)
-                _upsert_metric(
-                    session,
+                row = _metric_row(
                     company_id=company_id,
                     metric_name=key,
                     period_type=PeriodType.TTM,
@@ -612,11 +614,12 @@ def _persist_batch(
                     missing_reason="unavailable_from_provider" if val is None else None,
                     now=now,
                 )
+                if row is not None:
+                    metric_rows.append(row)
 
             for key in SNAPSHOT_ANNUAL_METRICS:
                 val = snap.annual_metrics.get(key)
-                _upsert_metric(
-                    session,
+                row = _metric_row(
                     company_id=company_id,
                     metric_name=key,
                     period_type=PeriodType.ANNUAL,
@@ -624,6 +627,22 @@ def _persist_batch(
                     value=val,
                     missing_reason="unavailable_from_provider" if val is None else None,
                     now=now,
+                )
+                if row is not None:
+                    metric_rows.append(row)
+
+            if bar_rows:
+                bar_stmt = _dialect_insert(session)(DailyPriceBar).values(bar_rows)
+                bar_stmt = bar_stmt.on_conflict_do_nothing(index_elements=["listing_id", "date"])
+                session.execute(bar_stmt)
+
+            if metric_rows:
+                upsert(
+                    session,
+                    Metric,
+                    metric_rows,
+                    key=("company_id", "metric", "period_type", "period_end"),
+                    update=("value", "missing_reason", "computed_at"),
                 )
 
             if snap.price is not None or any(

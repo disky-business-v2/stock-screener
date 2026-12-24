@@ -122,12 +122,11 @@ def sync_nse_universe(
             if company is None:
                 company = Company(name=row.name, isin=row.isin)
                 session.add(company)
-                session.flush()
                 if row.isin:
                     companies_by_isin[row.isin] = company
 
             new_listing = Listing(
-                company_id=company.id,
+                company=company,
                 exchange=Exchange.NSE,
                 symbol=row.symbol,
                 currency="INR",
