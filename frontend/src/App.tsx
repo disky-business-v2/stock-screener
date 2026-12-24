@@ -29,9 +29,7 @@ function AppShell() {
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4">
           <div className="flex items-center gap-6">
-            <h1 className="text-base font-semibold tracking-tight text-stone-900">
-              Stock Screener
-            </h1>
+            <h1 className="text-base font-semibold tracking-tight text-stone-900">ScreenerTA</h1>
             <nav aria-label="Primary" className="flex items-center gap-1">
               <NavLink
                 to="/stocks"

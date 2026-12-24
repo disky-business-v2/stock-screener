@@ -21,7 +21,7 @@ describe('App', () => {
   it('renders the app title, navigation, and Connecting state', () => {
     vi.stubGlobal('fetch', stubAppFetch(new Promise(() => {})));
     render(<App />);
-    expect(screen.getByRole('heading', { name: 'Stock Screener' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'ScreenerTA' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'All Stocks' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Screeners' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Technical Analyser' })).toBeInTheDocument();
@@ -37,9 +37,7 @@ describe('App', () => {
     render(<App />);
 
     await user.click(screen.getByRole('link', { name: 'Technical Analyser' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Technical Analyser' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Technical Analyser' })).toBeInTheDocument();
     expect(screen.getByText(/Search for an NSE or BSE stock above/i)).toBeInTheDocument();
   });
 
