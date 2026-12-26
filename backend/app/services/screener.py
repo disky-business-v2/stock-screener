@@ -249,7 +249,11 @@ _SECTOR_ALIASES: dict[str, tuple[str, ...]] = {
 def _latest_metric_subquery(metric_name: str, period_type: PeriodType):
     return (
         select(Metric.company_id, func.max(Metric.period_end).label("period_end"))
-        .where(Metric.metric == metric_name, Metric.period_type == period_type)
+        .where(
+            Metric.metric == metric_name,
+            Metric.period_type == period_type,
+            Metric.value.is_not(None),
+        )
         .group_by(Metric.company_id)
         .subquery()
     )
@@ -477,8 +481,16 @@ def select_latest_metric_cells(
         if cur is None:
             best[item.company_id][item.metric] = item
             continue
-        cur_rank = (priority_map[cur.period_type], -cur.period_end.toordinal())
-        new_rank = (priority_map[item.period_type], -item.period_end.toordinal())
+        cur_rank = (
+            priority_map[cur.period_type],
+            0 if cur.value is not None else 1,
+            -cur.period_end.toordinal(),
+        )
+        new_rank = (
+            priority_map[item.period_type],
+            0 if item.value is not None else 1,
+            -item.period_end.toordinal(),
+        )
         if new_rank < cur_rank:
             best[item.company_id][item.metric] = item
 

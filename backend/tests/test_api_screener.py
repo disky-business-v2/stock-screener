@@ -159,3 +159,30 @@ def test_screener_sorts_nulls_last_and_validates_between(screener_client: TestCl
         },
     )
     assert bad.status_code == 422
+
+
+def test_screener_ignores_newer_null_metric_shadowing(screener_client: TestClient) -> None:
+    sf = screener_client.app.state.session_factory  # type: ignore[attr-defined]
+    newer_day = dt.date(2026, 12, 25)
+    with sf() as session:
+        beta = ListingRepository(session).get_by_symbol(Exchange.NSE, "BETA")
+        assert beta is not None
+        FinancialsRepository(session).upsert_metrics(
+            beta.company_id,
+            [
+                MetricValue(
+                    "market_cap", PeriodType.TTM, newer_day, 2027, None, None, "unavailable"
+                ),
+            ],
+            computed_at=utcnow(),
+        )
+        session.commit()
+
+    resp = screener_client.post(
+        "/api/v1/screener/query",
+        json={"columns": ["market_cap"], "sort_by": "market_cap", "sort_dir": "desc"},
+    )
+    assert resp.status_code == 200
+    rows = resp.json()["rows"]
+    assert rows[0]["symbol"] == "BETA"
+    assert rows[0]["metrics"]["market_cap"]["value"] == 20000.0

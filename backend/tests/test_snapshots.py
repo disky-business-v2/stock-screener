@@ -228,3 +228,86 @@ def test_fetch_yahoo_snapshot_extracts_all_24_kpis(monkeypatch):
     assert abs(snap.annual_metrics["net_income_growth_yoy"] - 0.25) < 1e-9
     assert abs(snap.annual_metrics["revenue_cagr_3y"] - ((1000.0 / 500.0) ** (1 / 3) - 1)) < 1e-9
     assert abs(snap.annual_metrics["net_income_cagr_3y"] - ((150.0 / 75.0) ** (1 / 3) - 1)) < 1e-9
+
+
+def test_freshness_checker_requires_non_null_market_cap(tmp_path):
+    engine = create_db_engine(f"sqlite:///{tmp_path / 'null_mcap.db'}")
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    trading_day = dt.date(2026, 12, 25)
+    now = dt.datetime(2026, 12, 25, 6, 0, tzinfo=dt.UTC)
+
+    with session_factory() as session:
+        comp = Company(name="Poisoned Co")
+        session.add(comp)
+        session.flush()
+        session.add(Listing(company_id=comp.id, exchange=Exchange.NSE, symbol="POISON"))
+        for m in SNAPSHOT_TTM_METRICS:
+            session.add(
+                Metric(
+                    company_id=comp.id,
+                    metric=m,
+                    period_type=PeriodType.TTM,
+                    period_end=trading_day,
+                    fiscal_year=2027,
+                    value=None if m == "market_cap" else 0.1,
+                    missing_reason="unavailable_from_provider" if m == "market_cap" else None,
+                    computed_at=now,
+                )
+            )
+        for m in SNAPSHOT_ANNUAL_METRICS:
+            session.add(
+                Metric(
+                    company_id=comp.id,
+                    metric=m,
+                    period_type=PeriodType.ANNUAL,
+                    period_end=dt.date(2026, 3, 31),
+                    fiscal_year=2026,
+                    value=0.1,
+                    computed_at=now,
+                )
+            )
+        session.commit()
+        assert get_fresh_company_ids(session, as_of=trading_day) == set()
+
+    engine.dispose()
+
+
+def test_fetch_yahoo_snapshot_falls_back_to_history_and_errors_on_empty(monkeypatch):
+    import sys
+    import types
+
+    from app.ingestion.snapshots import fetch_yahoo_snapshot
+
+    class HistoryFallbackTicker:
+        def __init__(self, _sym: str) -> None:
+            self.info = {}
+            self.income_stmt = pd.DataFrame()
+            self.balance_sheet = pd.DataFrame()
+
+        def history(self, **_kwargs):
+            return pd.DataFrame(
+                {"Close": [2474.9]},
+                index=pd.DatetimeIndex([pd.Timestamp("2026-12-24")]),
+            )
+
+    monkeypatch.setitem(
+        sys.modules, "yfinance", types.SimpleNamespace(Ticker=HistoryFallbackTicker)
+    )
+    snap = fetch_yahoo_snapshot("TCS", today=dt.date(2026, 12, 25))
+    assert snap.error is None
+    assert snap.price == 2474.9
+    assert snap.price_date == dt.date(2026, 12, 24)
+
+    class EmptyTicker:
+        def __init__(self, _sym: str) -> None:
+            self.info = {}
+            self.income_stmt = pd.DataFrame()
+            self.balance_sheet = pd.DataFrame()
+
+        def history(self, **_kwargs):
+            return pd.DataFrame()
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=EmptyTicker))
+    empty_snap = fetch_yahoo_snapshot("EMPTY", today=dt.date(2026, 12, 25))
+    assert empty_snap.error is not None

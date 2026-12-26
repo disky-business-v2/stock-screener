@@ -321,14 +321,49 @@ def fetch_yahoo_snapshot(symbol: str, *, today: dt.date | None = None) -> Snapsh
     as_of = today or latest_trading_day()
     try:
         ticker = yf.Ticker(f"{symbol}.NS")
-        info = ticker.info or {}
+        info: dict[str, object] = {}
+        try:
+            info = ticker.info or {}
+        except Exception:  # noqa: BLE001
+            info = {}
 
         price = _first_present(
             _clean_float(info.get("currentPrice")),
             _clean_float(info.get("regularMarketPrice")),
             _clean_float(info.get("previousClose")),
         )
+        price_date = as_of
+        if price is None:
+            try:
+                hist = ticker.history(period="5d", interval="1d", auto_adjust=False, actions=False)
+                if (
+                    hist is not None
+                    and not getattr(hist, "empty", True)
+                    and "Close" in hist.columns
+                ):
+                    closes = hist["Close"].dropna()
+                    if not closes.empty:
+                        price = _clean_float(closes.iloc[-1])
+                        bar_date = _col_date(closes.index[-1])
+                        if bar_date is not None:
+                            price_date = bar_date
+            except Exception:  # noqa: BLE001
+                pass
+
         market_cap = _clean_float(info.get("marketCap"))
+        if not info and price is None and market_cap is None:
+            return SnapshotData(
+                symbol=symbol,
+                price=None,
+                price_date=price_date,
+                annual_period_end=as_of,
+                ttm_metrics={},
+                annual_metrics={},
+                sector=None,
+                industry=None,
+                error="empty quote from Yahoo Finance",
+            )
+
         sector = str(info["sector"]).strip() if info.get("sector") else None
         industry = str(info["industry"]).strip() if info.get("industry") else None
 
@@ -466,7 +501,7 @@ def fetch_yahoo_snapshot(symbol: str, *, today: dt.date | None = None) -> Snapsh
         return SnapshotData(
             symbol=symbol,
             price=price,
-            price_date=as_of,
+            price_date=price_date,
             annual_period_end=annual_end,
             ttm_metrics=ttm_metrics,
             annual_metrics=annual_metrics,
@@ -522,7 +557,7 @@ def _metric_row(
 
 
 def get_fresh_company_ids(session: Session, *, as_of: dt.date | None = None) -> set[int]:
-    """Return company_ids that already have all TTM & Annual KPIs fresh for `as_of` trading day."""
+    """Return company_ids that already have non-null Market Cap + all TTM & Annual KPIs fresh."""
     target_day = as_of or latest_trading_day()
     ttm_fresh = set(
         session.scalars(
@@ -538,10 +573,24 @@ def get_fresh_company_ids(session: Session, *, as_of: dt.date | None = None) -> 
     )
     if not ttm_fresh:
         return set()
+    has_market_cap = set(
+        session.scalars(
+            select(Metric.company_id).where(
+                Metric.company_id.in_(ttm_fresh),
+                Metric.period_type == PeriodType.TTM,
+                Metric.period_end >= target_day,
+                Metric.metric == "market_cap",
+                Metric.value.is_not(None),
+            )
+        )
+    )
+    if not has_market_cap:
+        return set()
     annual_fresh = set(
         session.scalars(
             select(Metric.company_id)
             .where(
+                Metric.company_id.in_(has_market_cap),
                 Metric.period_type == PeriodType.ANNUAL,
                 Metric.metric.in_(SNAPSHOT_ANNUAL_METRICS),
             )
@@ -549,7 +598,7 @@ def get_fresh_company_ids(session: Session, *, as_of: dt.date | None = None) -> 
             .having(func.count(func.distinct(Metric.metric)) >= len(SNAPSHOT_ANNUAL_METRICS))
         )
     )
-    return ttm_fresh & annual_fresh
+    return has_market_cap & annual_fresh
 
 
 def get_all_nse_symbols(session: Session) -> list[str]:
@@ -603,6 +652,7 @@ def _persist_batch(
                     }
                 )
 
+            has_quote = snap.ttm_metrics.get("market_cap") is not None
             for key in SNAPSHOT_TTM_METRICS:
                 val = snap.ttm_metrics.get(key)
                 row = _metric_row(
@@ -611,7 +661,9 @@ def _persist_batch(
                     period_type=PeriodType.TTM,
                     period_end=snap.price_date,
                     value=val,
-                    missing_reason="unavailable_from_provider" if val is None else None,
+                    missing_reason="unavailable_from_provider"
+                    if (val is None and has_quote)
+                    else None,
                     now=now,
                 )
                 if row is not None:
